@@ -38,6 +38,11 @@ apt update && apt install terraform
 # Ansible Installation
 apt install ansible -y
 
+# AWS CLI Installation
+apt install unzip
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
+unzip awscliv2.zip && ./aws/install
+
 # Python3 Installation and necessary python libraries
 apt install python3 -y
 apt install python3-boto3 -y
