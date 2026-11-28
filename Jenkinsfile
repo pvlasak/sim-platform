@@ -6,14 +6,24 @@ pipeline {
         AWS_ECR_SERVER = "086241318794.dkr.ecr.eu-central-1.amazonaws.com"
         AWS_ECR_FRONTEND_REPO = "${AWS_ECR_SERVER}/sim-app-frontend"
         AWS_ECR_BACKEND_REPO = "${AWS_ECR_SERVER}/sim-app-backend"
-        VERSION = "1.0.0"
-        ANSIBLE_SERVER = "167.71.47.101"
+        VERSION = "1.1.0"
+        ANSIBLE_SERVER = "207.154.245.112"
     }
     stages {
         stage("init") {
             steps {
                 script {
                     echo "initializing stage..."
+                }
+            }
+        }
+        stage("test") {
+            steps {
+                script {
+                    echo "testing stage..."
+                    dir('backend') {
+                        sh "pip install -r requirements-dev.txt && pytest"
+                    }
                 }
             }
         }
@@ -56,13 +66,11 @@ pipeline {
                     }
                 }
                 script {
+                    echo "updating kubeconfig for EKS cluster..."
                     def kubeconfig ="${env.HOME}/sim-eks-kubeconfig"
-                    if (!fileExists(kubeconfig)) {
-                        sh "aws eks update-kubeconfig --name sim-app-cluster --region eu-central-1 --kubeconfig ${kubeconfig}"
-                        sh "chmod 400 ${kubeconfig}"
-                    } else {
-                        echo "kubeconfig already exists, skipping..."
-                    }
+                    sh "aws eks update-kubeconfig --name sim-app-cluster --region eu-central-1 --kubeconfig ${kubeconfig}"
+                    sh "chmod 600 ${kubeconfig}"
+                    echo "kubeconfig successfully updated..."
                 }
             }
         }
