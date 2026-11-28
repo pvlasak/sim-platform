@@ -28,178 +28,165 @@ After simulation completes, output files are downloaded to S3, key metrics are p
 
 <img width="1814" height="818" alt="Screenshot from 2026-11-10 14-49-10" src="https://github.com/user-attachments/assets/09cee3c3-5071-41b7-8b3f-e145fddfbaea" />
 
-## Deploy application on localhost using Docker Compose
-### Prerequisities 
-- GitLab repository is existing and public SSH key is set for GitLab account, private key is available locally. 
-- install docker daemon
-- install docker compose
-- authentication against public DockerHub registry is successfull: *docker login*
 
-### Set up 
-1. Build Frontend Docker Image
-  - *cd frontend*
-  - *docker build -t sim-app-frontend:{version} .*
-2. Build Backend Docker Image
-  - *cd backend*
-  - *docker build -t sim-app-backend:{version} .*
-3. Attach private SSH key to backend container as a volume in order to authenticate on GitLab
-4. All environmental variables in `docker-compose.yaml` are updated.
-5. MinIO docker image is available locally. Source: https://github.com/minio/minio
-6. Start Application - run docker compose
-  - *docker compose -f docker-compose/docker-compose.yaml up*
-     application runs on 0.0.0.0:8080
-7. Stop Application
-  - *docker compose -f docker-compose/docker-compose.yaml down*
+## Deployment
 
+You can run sim-platform in two places:
+
+| Target | Use it for | Tooling |
+|---|---|---|
+| **Localhost** | Development and testing | Docker Compose |
+| **AWS EKS** | Cloud deployment | Terraform + Ansible, run **manually** (option A) or by a **Jenkins pipeline** (option B) |
+
+---
+
+## 1. Local deployment with Docker Compose
+
+### Prerequisites
+- Docker Engine and the Docker Compose plugin are installed.
+- You are logged in to Docker Hub (`docker login`).
+- A GitLab `model-repository` exists, and your **public** SSH key is added to your GitLab account. The matching **private** key is on your machine at `~/.ssh/id_rsa`.
+- A MinIO image is available locally (the compose file expects `myminio:latest`, built from https://github.com/minio/minio).
+
+### Steps
+
+1. **Build the images.** The tags must match the ones in `docker-compose/docker-compose.yaml` (currently `1.0.1`).
+   ```bash
+   docker build -t sim-app-frontend:<version> ./frontend
+   docker build -t sim-app-backend:<version>  ./backend
+   ```
+
+2. **Check the configuration** in `docker-compose/docker-compose.yaml`:
+   - the environment variables (MongoDB credentials, GitLab remote URL, MinIO/S3 endpoint and keys)
+   - the SSH key volume, which mounts your private key into the backend so it can push to GitLab:
+     `${HOME}/.ssh/id_rsa:/root/.ssh/id_rsa:ro`
+
+3. **Start the stack.**
+   ```bash
+   docker compose -f docker-compose/docker-compose.yaml up
+   ```
+
+4. **Open the application.**
+
+   | Service | URL |
+   |---|---|
+   | Application (through the nginx gateway) | http://localhost:8080 |
+   | MinIO console | http://localhost:9001 |
+   | Mongo Express | http://localhost:8081 |
+
+5. **Stop the stack.**
+   ```bash
+   docker compose -f docker-compose/docker-compose.yaml down
+   ```
+---
 
 ## Deploy application on AWS EKS Cluster
 <img width="3200" height="2000" alt="sim-platform-architecture" src="https://github.com/user-attachments/assets/a18efff1-cdaf-4324-9b6e-1fec1d772039" />
 
-### 1. Manual Application Deployment
+1. **Terraform** creates the AWS infrastructure (VPC, subnets, EKS cluster `sim-app-cluster` in `eu-central-1`).
+2. **Ansible** configures the cluster (ingress-nginx, MongoDB, namespace `sim-app`) and deploys the application from the manifests in `kubernetes/`.
 
+Option A runs these steps by hand. Option B runs them, plus tests and image builds, automatically in Jenkins.
+
+---
+
+### Option A: Manual deployment with Terraform and Ansible
 #### Prerequisites
-
-**Installation**
-- AWS CLI installed - *aws configure* command sets access credentials for AWS user
-- docker daemon
-- eksctl
-- kubectl
-- helm 
-- node and npm
-
-#### 1. Create cluster with OIDC enabled
-eksctl create cluster \
-  --name my-cluster \
-  --region us-east-2 \
-  --version 1.30 \
-  --nodegroup-name ng-1 \
-  --node-type m5.large \
-  --nodes 3 \
-  --with-oidc
-#### 2. Create IAM service account for EBS CSI driver
-eksctl create iamserviceaccount \
-  --name ebs-csi-controller-sa \
-  --namespace kube-system \
-  --cluster my-cluster \
-  --role-name AmazonEKS_EBS_CSI_DriverRole \
-  --role-only \
-  --attach-policy-arn arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy \
-  --approve
-#### 3. Install the driver add-on
-eksctl create addon \
-  --cluster my-cluster \
-  --name aws-ebs-csi-driver \
-  --service-account-role-arn arn:aws:iam::<account-id>:role/AmazonEKS_EBS_CSI_DriverRole \
-  --force
-#### 4. Deploy Cluster-AutoScaler
-kubectl apply -f cluster_autoscaler_autodiscover.yaml
-#### 5. Create StorageClass
-kubectl apply -f mongodb-storageClass.yaml
-#### 6. Install MongoDB as StatefulSet to persist database data
-helm repo add bitnami https://charts.bitnami.com/bitnami \
-helm search repo bitnami \
-helm install mongodb --values mongodb-helm-values.yaml bitnami/mongodb \
-#### 7. Create MongoDB ConfigMap
-kubectl apply -f mongodb-configmap.yaml
-#### 8. Create application backend configmap
-kubectl apply -f backend-configmap.yaml
-#### 9. Create SSH key secret for GitLab
-kubectl apply -f gitlab-private-key-secret.yaml
-#### 10. Create known_hosts configmap for GitLab
-kubectl apply -f known_hosts_config.yaml
-#### 11. Create backend deployment
-kubectl apply -f backend.yaml
-#### 12. Create frontend deployment
-kubectl apply -f frontend.yaml
-#### 13. - install Nginx Ingress Controller using helm as sequence of commands in a new namespace:
-  - *kubectl create namespace ingress-nginx*
-  - *helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx*
-  - *helm repo update*
-  - *helm install ingress-nginx ingress-nginx/ingress-nginx --namespace ingress-nginx*
-
-#### 14. Update DNS name of AWS Loadbalancer and in both ingress config files and apply them:
-kubectl apply -f api-ingress.yaml
-kubectl apply -f frontend-ingress.yaml
-
-### 2. Automated Application Deployment
+- AWS CLI is installed and configured (`aws configure`)
+- Terraform is installed.
+- The frontend and backend images are pushed to the private AWS ECR repositories, with the tag set in `ansible/ansible-vars` (`image_version`).
+- Ansible and its dependencies are installed:
+  ```bash
+  ./ansible/ansible-server-config.sh
+  ```
 - there are two main parts:
-  A. Terraform - script `main.tf` provisioning AWS EKS cluster
-  started as *terraform init* + *terraform apply*
-  B. Ansible - playbook configuring EKS cluster and setting up the application. 
-  - DNS name of AWS Loadbalancer must be updated in `api-ingress.yaml` and `frontend-ingress.yaml`
-  *ansible-playbook ansible-playbook-sim-app.yaml*
+#### Step 1: Provision the infrastructure (Terraform)
+1. *(Optional)* Override the defaults from `terraform/main.tf` in a `terraform/terraform.tfvars` file:
+   ```hcl
+   vpc_cidr_block  = "10.0.0.0/16"
+   private_subnets = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+   public_subnets  = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
+   instance_types  = ["t2.large"]
+   ```
+2. Create the resources:
+   ```bash
+   cd terraform
+   terraform init     # downloads the AWS provider
+   terraform apply    # creates the VPC and EKS cluster
+   ```
+3. Run the playbook:
+   ```bash
+   cd ansible
+   ansible-playbook ansible-playbook-sim-app.yaml
+   # if Ansible picks the wrong Python:
+   #   -e ansible_python_interpreter=<path_to_python_binary>
+   ```
 
-- terraform script and ansible playbook are started subsequently once after each other. 
+#### Step 2: Configure the cluster and deploy the app (Ansible)
+1. Download the kubeconfig for the new cluster:
+   ```bash
+   aws eks update-kubeconfig --region eu-central-1 --name sim-app-cluster \
+       --kubeconfig <kubeconfig_path>
+   ```
+2. Set these variables in `ansible/ansible-vars`:
+   - `kubeconfig_path`: the path from the previous step
+   - `ecr_server`, `ecr_backend_repo`, `ecr_frontend_repo`, `image_version`
+   - `ecr_password`: get it with `aws ecr get-login-password --region eu-central-1`. It expires after 12 hours. You can pass it with `-e` instead of saving it in the file.
 
-#### Prerequisites
+  - install dependencies - run shell script: *./ansible/ansible-server-config.sh*
+ 
+  - Python interpreter can be set as inventory variable:
+  *ansible-playbook ansible-playbook-sim-app.yaml -e ansible_python_interpreter=<path_to_python_binary>*
 
-**Installation**
- - AWS CLI installed - *aws configure* command sets access credentials for AWS user
-- docker daemon
-- kubectl
-- helm 
-- node and npm
-- terraform
-- ansible 
-- python3
-- python3-boto3
-- python3-botocore
-- python3-kubernetes
-- python3-yaml
-- python3-jsonpatch
-  
-#### 1. Infrastructure Provisioning using Terraform 
-  - Terraform script provisioning EKS cluster on AWS is available in the repository.
-  - Be careful about the region name where the cluster is going to be created. 
-  - It is necessary to create `terraform.tfvars` file that defines few variables that `main.tf` needs:
-    1. vpc_cidr_block = ""
-    2. private_subnets = ["", "", ""]
-    3. public_subnets = ["", "", ""]
-    4. instance_types = [""]
-    
-  - Terraform is initialized and provisioner is installed by *terraform init*
-  - Terraform configuration gets executed by command: *terraform apply*
-  - Terraform Infrastructure is destroyed by running a command *terraform destroy*
+#### Tear down
+```bash
+cd terraform
+terraform destroy
+```
+---
 
-#### 2. Configuring EKS cluster using Ansible
+### Option B: CI/CD with Jenkins
+The `Jenkinsfile` runs the whole deployment end to end.
 
-- Get kubeconfig file from newly created cluster and save it to location that ansible playbook references and that is defined in `ansible-vars`. kubeconfig file can be found and downloaded by AWS CLI commands:
-*aws eks update-kubeconfig --region eu-central-1 --name sim-app-cluster --kubeconfig {kubeconfig_path}*
-- Ansible Playbook can be started as *ansible-playbook ansible-playbook-sim-app.yaml*
-- To connect to EKS cluster from localhost an environmental variable KUBECONFIG has to be exported as *export KUBECONFIG={kubeconfig_path}* and kubectl commands can be used subsequently. 
+#### Pipeline stages
+| # | Stage | What it does |
+|---|---|---|
+| 1 | init | Initialises the pipeline |
+| 2 | test | Creates a venv in `backend/` and runs `pytest` |
+| 3 | build static index.html | Runs `npm install` and `npm run build` for the frontend |
+| 4 | build and push images | Builds the frontend and backend images and pushes them to AWS ECR with tag `VERSION` |
+| 5 | provisioning eks cluster on AWS | Runs `terraform init` and `terraform apply --auto-approve`, then creates the kubeconfig with `aws eks update-kubeconfig` |
+| 6 | Copy Ansible files to Ansible Server | Copies `ansible/*`, `kubernetes/*.yaml` and the kubeconfig to the Ansible server with `scp` |
+| 7 | Execute Ansible playbook | Runs the playbook on the Ansible server over SSH and passes the ECR password, kubeconfig path, namespace and ECR server |
 
-### 3. CICD in Jenkins
-- Jenkinsfile runs the CICD pipeline where infrastructure is provisioned and application is configured by Ansible playbook running on dedicated server. 
-- kubeconfig file is obtained by AWS CLI command and copied onto ansible server 
+#### Infrastructure prerequisites
 
-#### Prerequisites
+**Jenkins server**
+- Jenkins runs as a Docker container (for example on a DigitalOcean droplet).
+- These tools are installed inside the Jenkins container (Debian GNU/Linux 13):
+  AWS CLI, Node.js and npm, Docker, Terraform, Python 3.12.
 
-- Ansible server is running as virtual Ubuntu server, for example on Digital Ocean droplet
-- Public IP Address of Ansible Server is defined in the `Jenkinsfile` as environmental variable.
-- Jenkins is running as docker container on a Digital Ocean Droplet. 
-- Firewall rules are adjusted to allow Jenkins server to connect via SSH.
-- AWS ECR private repository credentials are available to Jenkins, password is valid 12 hours only.
-- private SSH key to access the Ansible server is available to Jenkins 
+**Ansible server**
+- An Ubuntu VM (for example a DigitalOcean droplet).
+- The tools are installed by running `./ansible/ansible-server-config.sh` on the server.
+- AWS credentials are configured on the server (`aws configure`). The kubeconfig needs them to authenticate against EKS.
+- The firewall allows SSH connections from the Jenkins server.
 
-**Installation Ansible Server**
-- AWS CLI - *aws configure* command sets access credentials for AWS user
-- docker daemon
-- kubectl in `/usr/local/bin`
-- helm 
-- terraform
-- ansible 
-- python3
-- python3-boto3
-- python3-botocore
-- python3-kubernetes
-- python3-yaml
-- python3-jsonpatch
-- all necessary secret YAML files for MongoDB and GitLab are copied onto Ansible server
+#### Jenkins credentials
 
-**Installation Jenkins Container**
-- AWS CLI 
-- node and npm
-- docker daemon
-- terraform
+| Credential ID | Type | Used for |
+|---|---|---|
+| `aws-ecr-simapp-credentials` | Username / password | Pushing images to ECR, and passing the ECR password to Ansible. **The password expires after 12 hours.** |
+| `jenkins-user-aws-access-key-id` | Secret text | Terraform and the AWS CLI |
+| `jenkins-user-aws-secret-access-key` | Secret text | Terraform and the AWS CLI |
+| `ansible-server-key` | SSH private key | `scp` and SSH to the Ansible server |
+
+#### Jenkinsfile settings to check
+
+In the `environment` block of the `Jenkinsfile`:
+- `ANSIBLE_SERVER`: the public IP address of your Ansible server
+- `VERSION`: the image tag to build and deploy
+- `AWS_ECR_SERVER`: your ECR registry address
+
 
 
