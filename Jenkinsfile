@@ -22,7 +22,11 @@ pipeline {
                 script {
                     echo "testing stage..."
                     dir('backend') {
-                        sh "pip install -r requirements-dev.txt && pytest"
+                        sh '''
+                            python3 -m venv .venv-ci
+                            .venv-ci/bin/pip install -r requirements-dev.txt
+                            .venv-ci/bin/python -m pytest
+                        '''                                  
                     }
                 }
             }
@@ -82,7 +86,7 @@ pipeline {
                     echo "copying Ansible files to ansible server..."
                     sshagent(credentials: ['ansible-server-key']) {
                         sh "scp -o StrictHostKeyChecking=no ansible/* root@${ANSIBLE_SERVER}:/root/"
-                        sh "scp -o StrictHostKeyChecking=no *.yaml root@${ANSIBLE_SERVER}:/root/"
+                        sh "scp -o StrictHostKeyChecking=no kubernetes/*.yaml root@${ANSIBLE_SERVER}:/root/"
                         sh "scp -o StrictHostKeyChecking=no ${env.HOME}/sim-eks-kubeconfig root@${ANSIBLE_SERVER}:/root/kubeconfig"
                     }
                 }
