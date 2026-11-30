@@ -1,4 +1,14 @@
 ---
+- name: Deploy Cluster Auto-Scaler
+  hosts: localhost
+  vars_files:
+    - ansible-vars
+  tasks:
+    - name: Deploy AutoScaler Autodiscover
+      kubernetes.core.k8s:
+        src: cluster_autoscaler_autodiscover.yaml
+        state: present
+        kubeconfig: "{{ kubeconfig_path }}"
 - name: Deploy Nginx Controller in a namespace
   hosts: localhost
   vars_files:
