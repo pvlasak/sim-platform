@@ -188,5 +188,33 @@ In the `environment` block of the `Jenkinsfile`:
 - `VERSION`: the image tag to build and deploy
 - `AWS_ECR_SERVER`: your ECR registry address
 
+### AWS EKS Cluster AutoScaler
+- it is an inteligent solution to scale number of worker nodes
+- yaml config file: `kubernetes/cluster_autoscaler_autodiscover.yaml`
+- the IAM role to allow autoscaling actions is configured in `terraform/main.tf`, this role can be assumed by ServiceAccount running with the Autoscaler Deployment
+- define the min, max and desired number of worker nodes in the node-group configuration in `terraform/main.tf`
+```hcl
+eks_managed_node_groups = {
+  eks_ng = {
+    ami_type       = "AL2023_x86_64_STANDARD"
+    instance_types = var.instance_types   # default ["t2.large"]
+    min_size       = 1
+    max_size       = 4
+    desired_size   = 2
+  }
+}
+```
+- autoscaler is deployed in kube-system namespace
+- deployment of the cluster autoscaler is already define a **frist play** in the ansible playbook `ansible/ansible-playbook-sim-app.yaml`
 
+**Autoscaler configuration.** These are the container arguments:
 
+| Flag | Meaning |
+|---|---|
+| `--cloud-provider=aws` | Use the AWS ASG integration. |
+| `--node-group-auto-discovery=asg:tag=k8s.io/cluster-autoscaler/enabled,k8s.io/cluster-autoscaler/sim-app-cluster` | Manage every ASG that has both tags. No node group names are hardcoded. |
+| `--expander=least-waste` | When several node groups could fit the pending pods, pick the one that leaves the least unused CPU and memory. |
+| `--balance-similar-node-groups` | Keep node groups with the same instance type and labels at similar sizes. |
+| `--skip-nodes-with-local-storage=false` | Allow scale-down of nodes whose pods use `emptyDir` or `hostPath`. |
+| `--skip-nodes-with-system-pods=false` | Allow scale-down of nodes that run `kube-system` pods. |
+| `AWS_REGION=eu-central-1` | The region of the ASGs. |
