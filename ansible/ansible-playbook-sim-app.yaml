@@ -142,11 +142,6 @@
         kubeconfig: "{{ kubeconfig_path }}"
         namespace: "{{ sim_app_namespace }}"
         template: ingress-frontend.yaml
-- name: Deploy Ingress for Backend Application
-  hosts: localhost
-  vars_files:
-    - ansible-vars
-  tasks:
     - name: Deploy Ingress for API
       kubernetes.core.k8s:
         state: present
