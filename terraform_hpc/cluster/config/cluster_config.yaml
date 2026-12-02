@@ -5,6 +5,10 @@ HeadNode:
   InstanceType: t3.small
   Networking:
     SubnetId: ${head_subnet}
+    ElasticIp: true
+    AllowedIps: ${my-ip-address}
+Ssh:
+  KeyName: hpc-ec2-key
   Iam:
     AdditionalIamPolicies:
     - Policy: arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
