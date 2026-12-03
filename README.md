@@ -218,3 +218,14 @@ eks_managed_node_groups = {
 | `--skip-nodes-with-local-storage=false` | Allow scale-down of nodes whose pods use `emptyDir` or `hostPath`. |
 | `--skip-nodes-with-system-pods=false` | Allow scale-down of nodes that run `kube-system` pods. |
 | `AWS_REGION=eu-central-1` | The region of the ASGs. |
+
+
+## High Performance Computing Cluster with Terraform
+
+### ParalleCluster API
+   - ready made CloudFormation template creates a stack:
+   1. AWS ParallelCluster API 
+   2. AWS ParallelCluster Policies - what cluster is allowed to do:
+      IAM managed policies describing what ParallelCluster may do: a) create clusters (EC2, CloudFormation, DynamoDB, Route 53…), 
+      b)build images, 
+      c) because of EnableIamAdminAccess = "true", create and manage IAM roles for clusters

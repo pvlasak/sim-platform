@@ -6,7 +6,7 @@ output "azs" {
 
 
 resource "aws_iam_policy" "cluster_s3" {
-  name_prefix = "sim-cluster-s3-"
+  name_prefix = "parallelcluster-sim-s3-"
 
   policy = jsonencode({
     Version = "2012-10-17"

@@ -37,3 +37,8 @@ variable private_subnets {
 variable public_subnets {
     type = list(string)
 }  
+
+variable my_ip_address {
+    type = string
+    description = "The IP address of the user to allow SSH access to the cluster"
+}
