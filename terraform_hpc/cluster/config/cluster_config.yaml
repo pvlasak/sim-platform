@@ -6,9 +6,9 @@ HeadNode:
   Networking:
     SubnetId: ${head_subnet}
     ElasticIp: true
+  Ssh:
+    KeyName: hpc-ec2-key
     AllowedIps: ${my-ip-address}
-Ssh:
-  KeyName: hpc-ec2-key
   Iam:
     AdditionalIamPolicies:
     - Policy: arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
@@ -32,3 +32,6 @@ Scheduling:
         MaxCount: 1
   SlurmSettings:
     QueueUpdateStrategy: TERMINATE
+Monitoring:  
+  Alarms:
+    Enabled: false
