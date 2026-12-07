@@ -223,9 +223,133 @@ eks_managed_node_groups = {
 ## High Performance Computing Cluster with Terraform
 
 ### ParalleCluster API
-   - ready made CloudFormation template creates a stack:
-   1. AWS ParallelCluster API 
-   2. AWS ParallelCluster Policies - what cluster is allowed to do:
-      IAM managed policies describing what ParallelCluster may do: a) create clusters (EC2, CloudFormation, DynamoDB, Route 53…), 
-      b)build images, 
-      c) because of EnableIamAdminAccess = "true", create and manage IAM roles for clusters
+   ```bash
+   cd terraform_hpc/api
+   terraform init
+   terraform apply
+   ```
+   
+   - It creates a *CloudFormation Stack*, its template is official AWS ParallelCluster API template for version defined in `terraform.tfvars` file
+   - from the stack multiple new resources are created:
+      1. **LambdaFunction**
+       - Checks the YAML ../`terraform_hpc/cluster/config/cluster_config.yaml`, generates the CloudFormation template, saves the config to S3, and starts the stack named `Cluster01`
+      2. **APIGateway** - REST API, that exposes AWS ParallelCluster features
+      3. **ParallelClusterLambdaRole** 
+      - defines what the Lambda may do in AWS: CloudFormation, EC2, DynamoDB, Route 53, S3, logs, and IAM (because of EnableIamAdminAccess)
+      4. **ParalleCluster APIUserRole** - can be assumed just to call the API
+
+### Parallel Cluster
+   ```bash
+   cd terraform_hpc/cluster
+   terraform init
+   terraform apply
+   ```
+   - `terraform.tvars` file must be configured
+   - `SSH key pair` must exist in the AWS account to access the head node from the ip address of your machine set by variable named `my_ip_address`
+   - ParallelClusterAPI name and version must match with pre-configured API in previous step. 
+
+   Following steps are taken:
+   1. VPC, Subnets, Internet Gateway, NAT gateway, Route tables, IAM policy to access S3 storage with models and results
+   2. Terraform fills in the `cluster_config.yaml` with the subnet IDs, region, your IP and the S3 policy ARN.
+   3. The Lambda checks the YAML, generates the template and starts the CloudFormation stack Cluster01
+   4. CloudFormation creates:
+      - IAM roles: 
+         - *HeadNode*: launch and terminate compute instances (for clustermgtd), pass the compute role to them (iam:PassRole), use the cluster's DynamoDB table, update the Route 53 zone, signal CloudFormation, read the config from S3, write CloudWatch logs. Plus additions: AmazonSSMManagedInstanceCore and the S3 policy.
+         - *ComputeNodes*: read its config, write logs, a few EC2 lookups. Plus additions: SSM and the S3 policy, which the job uses to download models and upload results.
+         - *Lambda CleanUp Roles*: terminate compute nodes and remove DNS records
+
+   - security groups - head node and compute nodes
+   - DynamoDB Table
+   - head node with public IP within the public subnet
+   - head node starts Slurm, NFS and clustermgtd
+   - clustermgtd launches the static compute nodes (t3.small, private subnet) from the launch template.The number of dynamic compute nodes can be changed in `cluster_config.yaml`
+      
+   ### Processes
+   #### Cluster Core
+   |Process	| Purpose |	If it stops |
+   |---|---|---|
+   |`slurmctld`	| The Slurm controller: job queue, scheduling, node states|	No new jobs can be submitted or scheduled; sinfo and squeue fail |
+   | `clustermgtd`	| Keeps EC2 instances in line with Slurm: launches, replaces and terminates compute nodes	| Broken nodes aren't replaced. After a while the compute nodes' computemgtd notices and shuts the nodes down. |
+   |`supervisord`| Starts and watches clustermgtd and other ParallelCluster helpers| clustermgtd isn't restarted if it crashes |
+   | `munged` | Slurm authentication: proves messages between slurmctld and slurmd are genuine | Head and compute nodes stop trusting each other, and nodes go down|
+
+   #### Monitoring
+   |Process	| Purpose |
+   |---|---|
+   | `sshd` | SSH logins with access key|
+   |`amazon-ssm-agent` | SSM sessions|
+   |`amazon-cloudwatch-agent`| Sends the logs (slurmctld, clustermgtd, chef-client…) to CloudWatch |
+
+   #### Quick Heath Check
+   - If `slurmctld`, `clustermgtd` and `munged` are all running 
+   ```bash
+   systemctl status slurmctld munge sshd amazon-ssm-agent
+   ```
+   ```bash
+   pgrep -af clustermgtd
+   ```
+   - shows the state of the cluster's queues and nodes. If the node is idle, the head node is healthy.
+   ```bash
+   sinfo
+   ```
+   #### NFS (Network File System)
+   - Long-standing Linux and Unix protocol that lets head node (NFS server) share a folder over the network, so that the compute node (NFS client) can use it.
+
+   - Main shared directories:
+     1. `/home`: users' home folders
+     2. `/opt/slurm`: the Slurm installation
+     3. `/opt/parallelcluster/shared`
+     4. `SharedStorage` - /shared - if configured in yaml file
+
+   #### Slurm
+   - **Slurm** (Simple Linux Utility for Resource Management) is the job scheduler and resource manager for HPC clusters
+   - `slurmctld` and `slurmd` must agree on queues and nodes.
+   | Node |	Slurm daemon |
+   |---|---|
+   | `Head node` |	slurmctld, the controller |
+   | `Compute node`	| slurmd, the worker |
+
+   #### Key terms
+   | Term |	Meaning | In your cluster |
+   |---|---|---|
+   | **Partition** | 	A queue, a group of nodes with shared rules | queue1 |
+   | **Node** |	One machine that runs jobs	| queue1-st-compute-1 (t3.small) |
+   | **Job**	| A unit of work submitted with sbatch or srun | - |
+   | **Task** |	One process of a job, often one MPI rank	| --ntasks=2 = two processes |
+   | **Job ID**	 | Slurm's number for a job	| Separate from SimFlow's job_id;  --job-name=<job_id> |
+
+   #### Start a test job
+   - create `hello_job.sh` file
+   ```bash
+   #!/bin/bash
+   #SBATCH --job-name=hello-test
+   #SBATCH --partition=queue1
+   #SBATCH --ntasks=1
+   #SBATCH --time=00:05:00
+   #SBATCH --output=%x-%j.out
+
+   echo "Hello from job $SLURM_JOB_ID"
+   echo "Running on: $(hostname)"
+   echo "Started:    $(date)"
+   sleep 60
+   echo "Finished:   $(date)"
+   exit 0
+   ```
+   - submit it:
+   ```bash
+   cd ~ && sbatch hello_job.sh
+   ```
+   - watch it:
+   ```bash
+   squeue
+   ```
+   ```bash
+   watch -n 5 squeue
+   ```
+   ```bash
+   scontrol show job <id>
+   ```
+   - check the result:
+   ```bash
+   cat hello-test-<id>.out
+   ```
