@@ -7,6 +7,7 @@ from ..database import jobs_col
 from ..git import push_to_git
 import uuid
 from uuid import UUID
+import yaml
 import os
 import logging
 
@@ -15,12 +16,10 @@ router = APIRouter()
 TEMP_JOB_DIR = "./temp_jobs"
 os.makedirs(TEMP_JOB_DIR, exist_ok=True)
 
-class CheckerRun(BaseModel):
-    checker_run_id: UUID
-    model_id: UUID
-    revision_id: int
-    status: Literal["QUEUED", "RUNNING", "PASSED", "FAILED"]
-    result_s3_uri: str | None = None
+
+# job status
+JobStatus        = Literal["PROVISIONING", "QUEUED", "RUNNING",
+                           "COMPLETED", "FAILED", "FINALIZING", "ARCHIVED"] 
 
 
 # ── Request schema ─────────────────────────────────────────────────
@@ -44,10 +43,7 @@ class JobRequest(BaseModel):
 class Job(BaseModel):
     job_id: UUID
     job_request: JobRequest
-    status: Literal[
-        "PROVISIONING", "QUEUED", "RUNNING",
-        "COMPLETED", "FAILED", "FINALIZING", "ARCHIVED"
-    ]
+    status: JobStatus = "PROVISIONING"
     started_by:     str
     started_at:     datetime | None = None
     stopped_at:     datetime | None = None
@@ -113,7 +109,6 @@ def create_job_manifest(Job):
     manifest_name = f"{Job.job_id}.yaml"
     manifest_path = os.path.join(TEMP_JOB_DIR, manifest_name)
     with open(manifest_path, "w") as f:
-        import yaml
         yaml.dump(job_manifest, f)   
     return (manifest_name, manifest_path)
 

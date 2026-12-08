@@ -32,3 +32,7 @@ def models_col():
 
 def jobs_col():
     return get_db()["jobs"]
+
+def checker_runs_col():
+    return get_db()["checker_runs"]
+
