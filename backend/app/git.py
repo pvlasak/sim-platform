@@ -28,12 +28,6 @@ GIT_USER_NAME  = os.getenv("GIT_USER_NAME",  default=None)
 GIT_USER_EMAIL = os.getenv("GIT_USER_EMAIL", default=None)
 
 
-def sanitize_project_name(s: str) -> str:
-    """Strip anything that isn't alphanumeric/underscore/hyphen, to keep
-    the value safe for use as a directory name inside the repo."""
-    slug = re.sub(r'[^a-zA-Z0-9_-]', '_', s).strip('_')
-    return slug or "unnamed"
-
 async def _run(cmd: list[str],  cwd: str = GIT_REPO_PATH) -> tuple[int, str]:
     """
     Run a git command inside GIT_REPO_PATH.
@@ -58,6 +52,7 @@ async def push_to_git(
     author:     str,
     git_repo_key:    str | None = None,
     job_id:     str | None = None,
+    checker_run_id: str | None = None
 ) -> dict:
     """
     Copy the uploaded file into the local git repository
@@ -95,6 +90,8 @@ async def push_to_git(
                 "error": "job_id is required for a result manifest",
             }
         relative_dir = f"results/{job_id}"
+    elif git_repo_key == "check":
+        relative_dir = f"models/{model_id}/revisions/{revision_id}"
     else:
         return {
             "success": False,
