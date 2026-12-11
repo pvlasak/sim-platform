@@ -25,9 +25,10 @@ services:
       - GIT_BRANCH=main
       - GIT_USER_NAME=simflow
       - GIT_USER_EMAIL=simflow@example.com
-      - S3_ENDPOINT_URL=http://minio:9000
-      - AWS_ACCESS_KEY_ID=minio-user
-      - AWS_SECRET_ACCESS_KEY=minio-pass
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME}
+      - S3_ENDPOINT_URL=${S3_ENDPOINT_URL}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
       - SERVICE_TOKEN=${SERVICE_TOKEN}
     volumes:
       - ${HOME}/.ssh/id_rsa:/root/.ssh/id_rsa:ro

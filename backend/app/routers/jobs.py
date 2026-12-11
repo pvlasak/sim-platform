@@ -11,6 +11,7 @@ from uuid import UUID
 import os
 import logging
 import secrets
+from ..config import S3_BUCKET_NAME
 
 router = APIRouter()
 
@@ -31,8 +32,6 @@ ALLOWED_PREVIOUS: dict[str, list[str]] = {
     "FINALIZING": ["COMPLETED", "FAILED"],
     "ARCHIVED":   ["FINALIZING"],
 }
-
-S3_BUCKET_NAME = "simflow-models"
 
 
 class JobEvent(BaseModel):

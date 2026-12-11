@@ -15,21 +15,18 @@ import hashlib
 import boto3
 import logging
 from botocore.exceptions import ClientError
+from ..config import S3_BUCKET_NAME, S3_ENDPOINT_URL, AWS_REGION
 
 
 router = APIRouter()
 
-# S3_ENDPOINT_URL = "http://localhost:9000"
-S3_BUCKET_NAME = "simflow-models"
 CHUNK = 8 * 1024 * 1024  # 8 MB chunks for hashing
 
 
 s3_client = boto3.client(
     "s3",
-    endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
-    region_name=os.getenv("AWS_REGION", "eu-central-1"),
-    aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID"),
-    aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY"),
+    endpoint_url= S3_ENDPOINT_URL,
+    region_name=AWS_REGION
 )
 
  # revision
