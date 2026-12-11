@@ -17,8 +17,8 @@ export const useJobStore = defineStore('jobs', () => {
   const error   = ref(null)
 
   // ── Computed ───────────────────────────────────────────────────
-  const runningCount   = computed(() => jobs.value.filter(j => j.status === 'running').length)
-  const completedCount = computed(() => jobs.value.filter(j => j.status === 'done').length)
+  const runningCount   = computed(() => jobs.value.filter(j => j.status === 'RUNNING').length)
+  const completedCount = computed(() => jobs.value.filter(j => j.status === 'ARCHIVED').length)
 
   // ── Load from backend ──────────────────────────────────────────
   async function loadAll() {
@@ -35,6 +35,11 @@ export const useJobStore = defineStore('jobs', () => {
       loading.value = false
     }
   }
+
+  async function refreshJobs() {
+    try { jobs.value = await fetchJobs() } catch (e) { console.error(e) }
+  }
+  
 
   // ── Commit model ───────────────────────────────────────────────
   // payload must now include the raw File object from the drop zone:
@@ -72,7 +77,7 @@ export const useJobStore = defineStore('jobs', () => {
         solver:      payload.solver,
         instance:    payload.instance,
         nodes:       payload.nodes,
-        startedBy:  'P.Vlasak',
+        startedBy:  payload.startedBy,
       })
       jobs.value.unshift(newJob)
       return newJob
@@ -132,6 +137,6 @@ async function uploadModelRevision({ modelId, file, commitMsg }) {
     models, jobs, loading, error,
     runningCount, completedCount,
     loadAll, commitModel, startJob, startCheck,
-    refreshModel, uploadModelRevision,
+    refreshModel, uploadModelRevision, refreshJobs,
   }
 })

@@ -7,6 +7,7 @@ backend/app/routers/__pycache__
 kubernetes/gitlab-private-key-secret.yaml
 kubernetes/mongo-secret.yaml
 kubernetes/mongodb-helm-values.yaml
+docker-compose/.env
 
 # Kubernetes - local .terraform dir
 terraform/.terraform/*

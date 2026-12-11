@@ -6,11 +6,11 @@ from datetime import datetime, timezone
 from pydantic import BaseModel
 from ..database import models_col, checker_runs_col
 from ..git import push_to_git
+from .manifests import build_check_manifest, write_manifest, CHECK_MANIFEST
 import uuid
 from uuid import UUID
 from typing import Literal
 import os
-import yaml
 import hashlib
 import boto3
 import logging
@@ -18,11 +18,6 @@ from botocore.exceptions import ClientError
 
 
 router = APIRouter()
-
-# Temporary folder — file is written here first, then copied to the git repo
-# and deleted after the push completes
-TEMP_DIR = "./temp_uploads"
-os.makedirs(TEMP_DIR, exist_ok=True)
 
 # S3_ENDPOINT_URL = "http://localhost:9000"
 S3_BUCKET_NAME = "simflow-models"
@@ -52,6 +47,7 @@ class CheckerRun(BaseModel):
     status: CheckerRunStatus = "QUEUED"
     created_at: datetime | None = None
     started_at: datetime | None = None
+    finished_at: datetime | None = None
     git_commit_id: str | None = None
     error: str | None = None
 
@@ -66,9 +62,6 @@ class ModelRevision(BaseModel):
     package_s3_key: str | None = None
     package_s3_uri: str | None = None
     check_status: CheckStatus = "UPLOADED"
-    git_pushed: bool | None = None
-    git_commit_id: str | None = None
-    git_error: str | None = None
     latest_checker_run_id: UUID | None = None
 
 class Model(BaseModel):
@@ -76,33 +69,13 @@ class Model(BaseModel):
     project: str
     description: str | None
     revisions: list[ModelRevision] = []
+    created_at: datetime | None = None
 
 
 def _clean(doc):
     """MongoDB returns _id — rename to id for the frontend."""
     doc["id"] = str(doc.pop("_id"))
     return doc
-
-
-def create_model_manifest(ModelRevision):
-    """Create a manifest file for the model revision, to be stored in S3."""
-    model_manifest = {
-        "revision_id": ModelRevision.revision_id,
-        "file_name": ModelRevision.file_name,
-        "sha-256": ModelRevision.package_sha256,
-        "commit_msg": ModelRevision.commit_msg,
-        "committed_by": ModelRevision.committed_by,
-        "committed_at": ModelRevision.committed_at.isoformat(),
-        "package_s3_key": ModelRevision.package_s3_key,
-        "package_s3_uri": ModelRevision.package_s3_uri,
-        "check_status": ModelRevision.check_status,
-    }
-    # write YAML manifest file to temp directory
-    manifest_name = f"{ModelRevision.file_name}_rev-{ModelRevision.revision_id}_commit.yaml"
-    manifest_path = os.path.join(TEMP_DIR, manifest_name)
-    with open(manifest_path, "w") as f:
-        yaml.safe_dump(model_manifest, f)   
-    return (manifest_name, manifest_path)
 
 
 async def upload_to_s3(file_obj, bucket: str, s3_key: str) -> bool:
@@ -122,19 +95,11 @@ async def save_model_to_mongo(model: Model):
         "_id": str(model.model_id),
         "project": model.project,
         "description": model.description,
-        "revisions": [rev.dict() for rev in model.revisions],
+        "revisions": [rev.model_dump() for rev in model.revisions],
+        "created_at": model.created_at,
     }
     await col.insert_one(doc)
 
-async def update_model_in_mongo(model: Model):
-    """Update model metadata in MongoDB."""
-    col = models_col()
-    doc = {
-        "project": model.project,
-        "description": model.description,
-        "revisions": [rev.dict() for rev in model.revisions],
-    }
-    await col.update_one({"_id": str(model.model_id)}, {"$set": doc})
 
 async def update_check_status(model_id: str, revision_id: int, new_status: str):
     """Update the check_status of a specific model revision in MongoDB."""
@@ -188,28 +153,6 @@ async def update_checker_run(run_id: UUID, fields: dict):
     await col.update_one({"_id": str(run_id)}, {"$set": fields})
 
 
-def create_checker_manifest(check: CheckerRun):
-    """Create a manifest file for the model revision, to be stored in S3."""
-    checker_manifest = {
-        "checker_run_id": str(check.checker_run_id),
-        "model_id": str(check.model_id),
-        "revision_id": check.revision_id,
-        "package_sha256": check.package_sha256,
-        "package_s3_uri": check.package_s3_uri,
-        "status": check.status,
-        "created_at": check.created_at,
-        "started_at": check.started_at,
-        "git_commit_id": check.git_commit_id,
-        "error": check.error
-    }
-    # write YAML manifest file to temp directory
-    manifest_name = f"check_{check.checker_run_id}.yaml"
-    manifest_path = os.path.join(TEMP_DIR, manifest_name)
-    with open(manifest_path, "w") as f:
-        yaml.safe_dump(checker_manifest, f)   
-    return (manifest_name, manifest_path)
-
-
 def sha256_of(file_obj) -> str:
     """Hash the upload in 8 MB chunks (never loads the whole file into memory)."""
     h = hashlib.sha256()
@@ -245,7 +188,7 @@ async def run_check(run: CheckerRun) -> None:
 async def get_models():
     """Return all committed models, newest first."""
     col  = models_col()
-    docs = await col.find().sort("committed_at", -1).to_list(200)
+    docs = await col.find().sort("created_at", -1).to_list(200)
     return [_clean(d) for d in docs]
 
 
@@ -265,8 +208,10 @@ async def create_new_model(
         project = project,
         description = description,
         revisions = [],
+        created_at = datetime.now(timezone.utc)
     )
     package_sha256 = sha256_of(file.file)
+    s3_key = f"models/{model_id}/revisions/{revision_id}/{file.filename}"
 
     revision = ModelRevision(
             revision_id = revision_id,
@@ -275,52 +220,19 @@ async def create_new_model(
             commit_msg = commit_msg,
             committed_by = committed_by,
             committed_at = datetime.now(timezone.utc).isoformat(),
-            package_s3_key = f"{model_id}/revisions/{revision_id}/{file.filename}",
-            package_s3_uri = f"s3://{S3_BUCKET_NAME}/{model_id}/revisions/{revision_id}/{file.filename}",
-            check_status = "UPLOADED",
-            git_pushed = None,
-            git_commit_id = None,
-            git_error = None
+            package_s3_key = s3_key,
+            package_s3_uri = f"s3://{S3_BUCKET_NAME}/{s3_key}",
+            check_status = "UPLOADED"
             )
-    # Upload the package first; do not save the model unless GitLab confirms
-    # the manifest commit.
+    # Upload the package first
     if not await upload_to_s3(
         file.file, S3_BUCKET_NAME, revision.package_s3_key
     ):
         logging.error("Model upload to S3 failed: %s", file.filename)
         raise HTTPException(status_code=500, detail="Model upload failed")
 
-    manifest_file_path = None
-    try:
-        manifest_filename, manifest_file_path = create_model_manifest(revision)
-        git_result = await push_to_git(
-            file_path  = manifest_file_path,
-            file_name  = manifest_filename,
-            revision_id = revision_id,
-            model_id   = model_id,
-            commit_msg = commit_msg,
-            author     = committed_by,
-            git_repo_key = "model",
-            job_id = None,
-        )
-        if not git_result.get("success"):
-            logging.error("GitLab manifest push failed: %s", git_result.get("error"))
-            raise HTTPException(
-                status_code=502,
-                detail=f"GitLab manifest push failed: {git_result.get('error')}",
-            )
-
-        # Update Git Push Status  
-        revision.git_pushed = git_result.get("success")
-        revision.git_commit_id = git_result.get("commit_id")
-        revision.git_error  = None
-        # Add revision to model
-        model.revisions.append(revision)
-        # Save Model to MongoDB 
-        await save_model_to_mongo(model)
-    finally:
-        if manifest_file_path and os.path.exists(manifest_file_path):
-            os.remove(manifest_file_path)
+    model.revisions.append(revision)
+    await save_model_to_mongo(model)
     # Create response for frontend.
     response = model.model_dump(mode="json")
     response["id"] = response.pop("model_id")
@@ -354,6 +266,8 @@ async def create_new_model_revision(
     ) + 1
 
     package_sha256 = sha256_of(file.file)
+    s3_key = f"models/{model_id}/revisions/{new_revision_id}/{file.filename}"
+
     new_revision = ModelRevision(
             revision_id = new_revision_id,
             file_name = file.filename or "model",
@@ -361,12 +275,9 @@ async def create_new_model_revision(
             commit_msg = commit_msg,
             committed_by = committed_by,
             committed_at = datetime.now(timezone.utc).isoformat(),
-            package_s3_key = f"{model_id}/revisions/{new_revision_id}/{file.filename}",
-            package_s3_uri = f"s3://{S3_BUCKET_NAME}/{model_id}/revisions/{new_revision_id}/{file.filename}",
-            check_status = "UPLOADED",   
-            git_pushed = None,
-            git_commit_id = None,
-            git_error = None
+            package_s3_key = s3_key,
+            package_s3_uri = f"s3://{S3_BUCKET_NAME}/{s3_key}",
+            check_status = "UPLOADED"
             )
     
     # Upload Model Package to S3 Storage
@@ -374,39 +285,17 @@ async def create_new_model_revision(
         file.file, S3_BUCKET_NAME, new_revision.package_s3_key
     ):
         raise HTTPException(status_code=500, detail="Model upload failed")
-    manifest_file_path = None
-    try:
-        manifest_filename, manifest_file_path = create_model_manifest(new_revision)
-        git_result = await push_to_git(
-            file_path  = manifest_file_path,
-            file_name  = manifest_filename,
-            model_id   = model_id,
-            revision_id = new_revision_id,
-            commit_msg = commit_msg,
-            author     = committed_by,
-            git_repo_key = "model",
-            job_id = None
-        )
-        if not git_result.get("success"):
-            raise HTTPException(
-                status_code=502,
-                detail=f"GitLab push failed: {git_result.get('error')}",
-            )
-        # Update Git status
-        new_revision.git_pushed = git_result.get("success")
-        new_revision.git_commit_id = git_result.get("commit_id")
-        # Add model revision to a list of revisions 
-        existing_model.revisions.append(new_revision)
-        # Save Model Revision in MongoDB
-        await update_model_in_mongo(existing_model)
-    finally:
-        if manifest_file_path and os.path.exists(manifest_file_path):
-            os.remove(manifest_file_path)
-    # Create response for frontend.
+    
+        # Revisions are immutable: append the new one, never rewrite the old ones
+    await col.update_one(
+        {"_id": str(model_id)},
+        {"$push": {"revisions": new_revision.model_dump()}},
+    )
+    existing_model.revisions.append(new_revision)   # only for the response
+
     response = existing_model.model_dump(mode="json")
     response["id"] = response.pop("model_id")
     return response
-
 
 @router.get("/{model_id}")
 async def get_model(model_id: str):
@@ -450,32 +339,30 @@ async def start_check(model_id: UUID, revision_id: int, background_tasks: Backgr
     )
     await save_checker_run(run)
 
-    # 4. Push check.yaml -> GitLab webhook triggers the checker pipeline
-    manifest_file_path = None
+    # 4. Write check.yaml and push it -> GitLab webhook triggers the checker pipeline
     try:
-        manifest_filename, manifest_file_path = create_checker_manifest(run)
-        git_result = await push_to_git(
-            file_path=manifest_file_path,
-            file_name=manifest_filename,                
-            model_id=model_id,
+        path = await write_manifest(
+            build_check_manifest(run), CHECK_MANIFEST, "check",
+            model_id=str(model_id),
             revision_id=revision_id,
-            commit_msg=f"Check model {model_id} rev {revision_id} (run {run_id})",
-            author=latest.committed_by,
-            git_repo_key="check",   
-            checker_run_id=run.checker_run_id 
+            checker_run_id=str(run_id),
         )
-    finally:
-        if manifest_file_path and os.path.exists(manifest_file_path):
-            os.remove(manifest_file_path)
+        git_result = await push_to_git(
+            path,
+            f"Check model {model_id} rev {revision_id} (run {run_id})",
+            latest.committed_by,
+        )
+    except (ValueError, RuntimeError, OSError) as e:
+        git_result = {"success": False, "commit_id": None, "error": str(e)}
 
-    if not git_result.get("success"):
+    if not git_result["success"]:
         await update_checker_run(run_id, {
             "status": "FAILED",
-            "error": f"check manifest push failed: {git_result.get('error')}",
+            "error": f"check manifest push failed: {git_result['error']}",
             "finished_at": datetime.now(timezone.utc),
         })
         await update_check_status(str(model_id), revision_id, "UPLOADED")  # allow retry
-        raise HTTPException(502, f"GitLab check manifest push failed: {git_result.get('error')}")
+        raise HTTPException(502, f"GitLab check manifest push failed: {git_result['error']}")
 
     # 5. Link the run to the commit that triggered it
     await update_checker_run(run_id, {"git_commit_id": git_result.get("commit_id")})

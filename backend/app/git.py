@@ -13,8 +13,6 @@
 
 import os
 import asyncio
-import shutil
-import re
 #from dotenv import load_dotenv
 
 #load_dotenv()
@@ -43,103 +41,67 @@ async def _run(cmd: list[str],  cwd: str = GIT_REPO_PATH) -> tuple[int, str]:
     return proc.returncode, stderr.decode().strip()
 
 
-async def push_to_git(
-    file_path:  str,
-    file_name:  str,
-    model_id:   str,
-    revision_id: int,
-    commit_msg: str,
-    author:     str,
-    git_repo_key:    str | None = None,
-    job_id:     str | None = None,
-    checker_run_id: str | None = None
-) -> dict:
-    """
-    Copy the uploaded file into the local git repository
-    and push to remote.
-
-    Steps:
-      1. Check local repo exists — returns error if not
-      2. Copy file into root of repo
-      3. git config user.name
-      4. git config user.email
-      5. git add <file>
-      6. git commit -m <message>
-      7. git push origin <branch>
-      8. Return the commit hash
-
-    Returns:
-      { success: bool, commit_id: str | None, error: str | None }
-    """
-    # Validate git_repo_key and build relative path inside repo
-    if git_repo_key == "model":
-        relative_dir = f"models/{model_id}/revisions/{revision_id}"
-    elif git_repo_key == "job":
-        if not job_id:
-            return {
-                "success": False,
-                "commit_id": None,
-                "error": "job_id is required for a job manifest",
-            }
-        relative_dir = f"jobs/{job_id}"
-    elif git_repo_key == "result":
-        if not job_id:
-            return {
-                "success": False,
-                "commit_id": None,
-                "error": "job_id is required for a result manifest",
-            }
-        relative_dir = f"results/{job_id}"
-    elif git_repo_key == "check":
-        relative_dir = f"models/{model_id}/revisions/{revision_id}"
-    else:
-        return {
-            "success": False,
-            "commit_id": None,
-            "error": f"Invalid manifest key: {git_repo_key!r}. Expected 'model', 'job', or 'result'.",
-        }
-    
-    # Skip if GIT_REPO_PATH is not configured
+async def ensure_cloned() -> None:
+    """Make sure the local clone of the GitLab repo exists.
+    Clones it on first use (e.g. a fresh container). Raises RuntimeError on failure."""
     if not GIT_REPO_PATH:
-        print("[git] GIT_REPO_PATH not set in .env — skipping")
-        return {"success": False, "commit_id": None, "error": "GIT_REPO_PATH not set"}
+        raise RuntimeError("GIT_REPO_PATH not set")
+    if not GIT_REMOTE_URL:
+        raise RuntimeError("GIT_REMOTE_URL not set")
 
-    # If the repo folder doesn't exist locally, clone it fresh
-    if not os.path.isdir(GIT_REPO_PATH):
-        print(f"[git] '{GIT_REPO_PATH}' not found — cloning {GIT_REMOTE_URL} into {APP_DIR}")
-        rc, err = await _run(["git", "clone", GIT_REMOTE_URL, GIT_REPO_PATH], cwd=APP_DIR)
-        if rc != 0:
-            print(f"[git] 'git clone' failed: {err}")
-            return {"success": False, "commit_id": None, "error": f"git clone failed: {err}"}
+    if os.path.isdir(os.path.join(GIT_REPO_PATH, ".git")):
+        return  # already cloned
 
-    # Build a unique, sanitized directory name at repo root: <model_id>_<project>/
-    safe_file_name = os.path.basename(file_name)  # strip any path components client sent
-    target_dir     = os.path.join(GIT_REPO_PATH, relative_dir)
-    os.makedirs(target_dir, exist_ok=True)
+    print(f"[git] '{GIT_REPO_PATH}' not found, cloning {GIT_REMOTE_URL}")
+    rc, err = await _run(["git", "clone", GIT_REMOTE_URL, GIT_REPO_PATH], cwd=APP_DIR)
+    if rc != 0:
+        raise RuntimeError(f"git clone failed: {err}")
 
-    relative_path = os.path.join(relative_dir, safe_file_name)
-    target_path   = os.path.join(GIT_REPO_PATH, relative_path)
 
-    # Copy uploaded file directly into the root of the repo
-    shutil.copy2(file_path, target_path)
+async def push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
+    """Commit and push one file that already exists in the local repo.
 
-    # Git commands — stop on first failure
+    relative_path: path inside the repo, as returned by write_manifest(),
+                   e.g. "jobs/<job_id>/job.yaml".
+    Returns: { success: bool, commit_id: str | None, error: str | None }
+    """
+    try:
+        await ensure_cloned()
+    except RuntimeError as e:
+        return {"success": False, "commit_id": None, "error": str(e)}
+
+
+    if not os.path.isfile(os.path.join(GIT_REPO_PATH, relative_path)):
+        return {"success": False, "commit_id": None,
+                "error": f"File not found in repo: {relative_path}"}
+    
+
     commands = [
         ["git", "config", "user.name",  GIT_USER_NAME],
         ["git", "config", "user.email", GIT_USER_EMAIL],
         ["git", "add",    relative_path],
-        ["git", "commit", "-m", f"{commit_msg} (by {author})"],
-        ["git", "push", "-u", "origin", GIT_BRANCH],
     ]
 
     for cmd in commands:
         rc, err = await _run(cmd)
         if rc != 0:
-            label = " ".join(cmd[:2])
-            print(f"[git] '{label}' failed: {err}")
             return {"success": False, "commit_id": None,
-                    "error": f"'{label}' failed: {err}"}
+                    "error": f"'{' '.join(cmd[:2])}' failed: {err}"}
 
+
+    # Commit only if the file changed. A retry after a failed push has nothing new
+    # to commit, but must still push the existing commit.
+    rc, _ = await _run(["git", "diff", "--cached", "--quiet", "--", relative_path])
+    if rc != 0:  # 1 = staged changes exist
+        rc, err = await _run(["git", "commit", "-m", f"{commit_msg} (by {author})"])
+        if rc != 0:
+            return {"success": False, "commit_id": None, "error": f"'git commit' failed: {err}"}
+
+    rc, err = await _run(["git", "push", "-u", "origin", GIT_BRANCH])
+    if rc != 0:
+        return {"success": False, "commit_id": None, "error": f"'git push' failed: {err}"}
+
+ 
     # Read the short commit hash
     proc = await asyncio.create_subprocess_exec(
         "git", "rev-parse", "--short", "HEAD",

@@ -21,8 +21,8 @@ export async function fetchJobs() {
 }
 
 // POST /api/jobs — start a new simulation job
-// payload: { name, model_id, model_name, solver, licence,
-//            preset, instance, nodes, started_by }
+// payload: { projectName, modelId, revisionId, loadcase, jobName,
+//            solver, instance, nodes, startedBy }
 export async function startJob(payload) {
   const form = new FormData()
     form.append('project_name', payload.projectName)
