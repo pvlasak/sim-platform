@@ -33,8 +33,8 @@
               <div class="overview-value">{{ selectedRevision.check_status }}</div>
             </div>
             <div class="field">
-              <div class="label">Commit:</div>
-              <div class="overview-value">{{ selectedRevision.git_commit_id || '—' }}</div>
+              <div class="label">Package SHA-256:</div>
+              <div class="overview-value">{{ selectedRevision.package_sha256?.slice(0, 12) || '—' }}</div>
             </div>
             <div class="field">
               <div class="label">Model Archive</div>
@@ -114,7 +114,7 @@
             <button
               class="btn btn-primary"
               type="submit"
-              :disabled="submitting || !selectedModel || !selectedRevision"
+              :disabled="submitting || !selectedModel || !selectedRevision || selectedRevision.check_status !== 'READY'"
             >
               <span v-if="submitting" class="btn-spinner" />
               <span v-else>▶</span>
@@ -157,29 +157,28 @@
       </div>
     </div>
 
-    <!-- Keep the jobs list here; render only running jobs -->
+    <!-- Keep the jobs list here; render active jobs -->
     <section class="card">
       <div class="card-header">
-        <div class="card-title">Running Jobs</div>
+        <div class="card-title">Active Jobs</div>
       </div>
       <div class="card-body">
-        <div v-for="job in running" :key="job.id" class="job-card">
+        <div v-for="job in active" :key="job.id" class="job-card">
           <div class="job-card-top">
-            <div class="dot" :class="job.status" />
-            <div class="job-name">{{ job.name }} / {{ job.id }}</div>
-            <div class="tag" :class="job.status">{{ job.status }}</div>
+            <div class="dot" :class="job.status.toLowerCase()" />
+            <div class="job-name">{{ job.job_request.job_name }} / {{ job.id }}</div>
+            <div class="tag" :class="job.status.toLowerCase()">{{ job.status }}</div>
           </div>
 
           <div class="job-meta">
-            Model: {{ job.model_name || job.model_id }}
+            Model: {{ job.job_request.model_id }} · rev {{ job.job_request.revision_id }} · {{ job.job_request.loadcase }}
+          </div>
+          <div class="job-meta">
+            {{ job.job_request.solver }} · {{ job.job_request.instance }} · {{ job.job_request.nodes }} nodes
           </div>
 
-          <div class="job-meta">
-            {{ job.solver }} · {{ job.licence }} · {{ job.instance }} · {{ job.nodes }} nodes
-          </div>
-
-          <div class="job-meta">
-            Preset: {{ job.preset }}
+          <div v-if="job.outcome" class="job-meta">
+            Outcome: {{ job.outcome }}<span v-if="job.exit_code != null"> (exit {{ job.exit_code }})</span>
           </div>
 
           <div class="job-meta">
@@ -190,22 +189,9 @@
           <div class="job-meta">
             Estimated cost: {{ job.cost_est != null ? `$${job.cost_est}` : '—' }}
           </div>
-
-          <div v-if="job.status === 'running'" class="progress-wrap">
-            <div class="progress-label">
-              <span>Simulation progress</span>
-              <span>{{ job.progress ?? 0 }}%</span>
-            </div>
-            <div class="progress-track">
-              <div
-                class="progress-fill green"
-                :style="{ width: `${job.progress ?? 0}%` }"
-              />
-            </div>
-          </div>
         </div>
-        <div v-if="!running.length" class="empty-state">
-          No running jobs.
+        <div v-if="!active.length" class="empty-state">
+          No active jobs.
         </div>
       </div>
     </section>
@@ -213,15 +199,22 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive } from 'vue'
+import { ref, computed, reactive, onMounted, onUnmounted } from 'vue'
 import { useJobStore } from '@/stores/jobs'
 import { useRoute } from 'vue-router'
 
 const jobStore   = useJobStore()
 const route = useRoute()
 
-const running = computed(() => jobStore.jobs.filter(j => j.status === 'running'))
-const queued  = computed(() => jobStore.jobs.filter(j => j.status === 'queued'))
+const ACTIVE = ['PROVISIONING', 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'FINALIZING']
+
+const running = computed(() => jobStore.jobs.filter(j => j.status === 'RUNNING'))
+const queued  = computed(() => jobStore.jobs.filter(j => ['PROVISIONING', 'QUEUED'].includes(j.status)))
+const active  = computed(() => jobStore.jobs.filter(j => ACTIVE.includes(j.status)))
+
+let timer
+onMounted(() => { timer = setInterval(() => jobStore.refreshJobs(), 5000) })
+onUnmounted(() => clearInterval(timer))
 
 const selectedModel = computed(() => {
   const modelId = route.query.modelId
@@ -350,16 +343,18 @@ async function submitJob() {
 .dot { width:7px;height:7px;border-radius:50%;flex-shrink:0; }
 .dot.running { background:var(--green);box-shadow:0 0 5px var(--green);animation:pulse 2s ease-in-out infinite; }
 .dot.queued  { background:var(--amber); }
-.dot.done    { background:var(--t3); }
 .dot.failed  { background:var(--red); }
+.dot.provisioning, .dot.finalizing { background:var(--amber); }
+.dot.completed, .dot.archived      { background:var(--t3); }
 @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.4} }
 
 /* Tags */
 .tag { font-family:var(--mono);font-size:9px;font-weight:600;padding:2px 7px;border-radius:3px; }
 .tag.running { background:var(--green-dim);color:var(--green); }
 .tag.queued  { background:var(--amber-dim);color:var(--amber); }
-.tag.done    { background:rgba(148,163,184,.1);color:var(--t3); }
 .tag.failed  { background:var(--red-dim);color:var(--red); }
+.tag.provisioning, .tag.finalizing { background:var(--amber-dim);color:var(--amber); }
+.tag.completed, .tag.archived      { background:rgba(148,163,184,.1);color:var(--t3); }
 
 /* Progress */
 .progress-wrap  { margin-top:4px; }

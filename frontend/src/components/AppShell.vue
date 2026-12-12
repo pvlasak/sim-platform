@@ -90,14 +90,19 @@ const titles = {
   '/cost':    'Cost Dashboard',
 }
 
-// For the hidden job-start route, show a dynamic title
+// Job submission form: /jobs?modelId=…&revisionId=… (opened from Start Sim in Models)
+const isJobSubmission = computed(
+  () => route.path === '/jobs' && route.query.modelId !== undefined,
+)
+
 const title = computed(() => {
-  if (route.path.startsWith('/job-start')) return 'Start Simulation'
+  if (isJobSubmission.value) return 'Start Simulation'
   return titles[route.path] ?? 'SimFlow'
 })
 
-// Show back button only on hidden pages not in the sidebar
-const showBack = computed(() => route.path.startsWith('/job-start'))
+// Back button returns to the Models page the user came from
+const showBack = computed(() => isJobSubmission.value)
+
 </script>
 
 <style scoped>
