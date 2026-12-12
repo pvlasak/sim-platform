@@ -111,7 +111,9 @@
                     <div class="model-name">
                       Revision {{ revision.revision_id }} · {{ revision.file_name }}
                     </div>
-                    <div class="commit-id">{{ revision.git_commit_id || 'Commit pending' }}</div>
+                    <div class="commit-id" :title="revision.package_sha256">
+                      sha256 {{ revision.package_sha256?.slice(0, 12) }}
+                    </div>                    
                     <div class="commit-msg-short" :title="revision.commit_msg">
                       {{ revision.commit_msg }}
                     </div>
@@ -122,7 +124,7 @@
                     <div
                       class="check-badge"
                       :class="{
-                        pending: revision.check_status === 'PENDING',
+                        pending: revision.check_status === 'UPLOADED',
                         running: revision.check_status === 'CHECKING',
                         passed: revision.check_status === 'READY',
                         failed: revision.check_status === 'NEEDS_FIX',
@@ -133,13 +135,14 @@
                       <span v-else-if="revision.check_status === 'CHECKING'">
                         <span class="spin">⟳</span> Checking
                       </span>
+                      <span v-else-if="revision.check_status === 'UPLOADED'">Not checked</span>
                     </div>
 
                     <button
-                      v-if="revision.check_status === 'PENDING'"
+                      v-if="revision.check_status === 'UPLOADED'"
                       class="btn-check"
                       :disabled="
-                        revision.check_status !== 'PENDING' ||
+                        revision.check_status !== 'UPLOADED' ||
                         checkingRevisionKey === `${model.id}:${revision.revision_id}`
                       "
                       @click="startCheck(model, revision)"
@@ -248,7 +251,7 @@ function onFileChange(e) {
 }
 
 async function startCheck(model, revision) {
-  if (revision.check_status !== 'PENDING') return
+  if (revision.check_status !== 'UPLOADED') return
 
   const key = `${model.id}:${revision.revision_id}`
   checkingRevisionKey.value = key
