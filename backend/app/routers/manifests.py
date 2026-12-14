@@ -43,11 +43,14 @@ def build_job_manifest(job) -> dict:
         "project": r.project,
         "model_id": str(r.model_id),
         "revision_id": r.revision_id,
+        "package_sha256": r.package_sha256,
+        "package_s3_uri": r.package_s3_uri,
         "loadcase": r.loadcase,
         "job_name": r.job_name,
         "solver": r.solver,
         "instance": r.instance,
         "nodes": r.nodes,
+        "max_runtime_minutes": r.max_runtime_minutes,
         "started_by": job.started_by
     }
 
