@@ -88,19 +88,25 @@ async def push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
             return {"success": False, "commit_id": None,
                     "error": f"'{' '.join(cmd[:2])}' failed: {err}"}
 
-
-    # Commit only if the file changed. A retry after a failed push has nothing new
-    # to commit, but must still push the existing commit.
     rc, _ = await _run(["git", "diff", "--cached", "--quiet", "--", relative_path])
     if rc != 0:  # 1 = staged changes exist
         rc, err = await _run(["git", "commit", "-m", f"{commit_msg} (by {author})"])
         if rc != 0:
             return {"success": False, "commit_id": None, "error": f"'git commit' failed: {err}"}
 
+    # The other replica may have pushed since our last sync. Fetch GitLab's
+    # commits and put ours on top, so the push is a fast-forward.
+    rc, err = await _run(["git", "pull", "--rebase", "origin", GIT_BRANCH])
+    if rc != 0:
+        await _run(["git", "rebase", "--abort"])  # leave the clone usable
+        await _run(["git", "reset", "--hard", f"origin/{GIT_BRANCH}"])
+        return {"success": False, "commit_id": None,
+                     "error": f"'git pull --rebase' failed: {err}"}
+
     rc, err = await _run(["git", "push", "-u", "origin", GIT_BRANCH])
     if rc != 0:
+        await _run(["git", "reset", "--hard", f"origin/{GIT_BRANCH}"])
         return {"success": False, "commit_id": None, "error": f"'git push' failed: {err}"}
-
  
     # Read the short commit hash
     proc = await asyncio.create_subprocess_exec(
