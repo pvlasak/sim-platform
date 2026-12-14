@@ -25,6 +25,10 @@ GIT_BRANCH     = os.getenv("GIT_BRANCH",  default=None)
 GIT_USER_NAME  = os.getenv("GIT_USER_NAME",  default=None)
 GIT_USER_EMAIL = os.getenv("GIT_USER_EMAIL", default=None)
 
+# Only one request per pod may use the local clone at a time.
+# (Pods each have their own clone; between pods, pull --rebase handles it.)
+_git_lock = asyncio.Lock()
+
 
 async def _run(cmd: list[str],  cwd: str = GIT_REPO_PATH) -> tuple[int, str]:
     """
@@ -59,6 +63,12 @@ async def ensure_cloned() -> None:
 
 
 async def push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
+    """Commit and push one manifest. Serialised within this process by _git_lock."""
+    async with _git_lock:
+        return await _push_to_git(relative_path, commit_msg, author)
+
+
+async def _push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
     """Commit and push one file that already exists in the local repo.
 
     relative_path: path inside the repo, as returned by write_manifest(),
@@ -88,19 +98,25 @@ async def push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
             return {"success": False, "commit_id": None,
                     "error": f"'{' '.join(cmd[:2])}' failed: {err}"}
 
-
-    # Commit only if the file changed. A retry after a failed push has nothing new
-    # to commit, but must still push the existing commit.
     rc, _ = await _run(["git", "diff", "--cached", "--quiet", "--", relative_path])
     if rc != 0:  # 1 = staged changes exist
         rc, err = await _run(["git", "commit", "-m", f"{commit_msg} (by {author})"])
         if rc != 0:
             return {"success": False, "commit_id": None, "error": f"'git commit' failed: {err}"}
 
+    # The other replica may have pushed since our last sync. Fetch GitLab's
+    # commits and put ours on top, so the push is a fast-forward.
+    rc, err = await _run(["git", "pull", "--rebase", "origin", GIT_BRANCH])
+    if rc != 0:
+        await _run(["git", "rebase", "--abort"])  # leave the clone usable
+        await _run(["git", "reset", "--hard", f"origin/{GIT_BRANCH}"])
+        return {"success": False, "commit_id": None,
+                     "error": f"'git pull --rebase' failed: {err}"}
+
     rc, err = await _run(["git", "push", "-u", "origin", GIT_BRANCH])
     if rc != 0:
+        await _run(["git", "reset", "--hard", f"origin/{GIT_BRANCH}"])
         return {"success": False, "commit_id": None, "error": f"'git push' failed: {err}"}
-
  
     # Read the short commit hash
     proc = await asyncio.create_subprocess_exec(
