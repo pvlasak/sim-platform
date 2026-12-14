@@ -3,7 +3,7 @@ from fastapi import APIRouter, Form, HTTPException, Depends, Header
 from pydantic import BaseModel, Field
 from typing import Optional, Literal
 from datetime import datetime, timezone
-from ..database import jobs_col
+from ..database import jobs_col, models_col
 from ..git import push_to_git
 from .manifests import build_job_manifest, build_completed_manifest, write_manifest
 import uuid
@@ -90,6 +90,35 @@ class Job(BaseModel):
 def _clean(doc):
     doc["id"] = str(doc.pop("_id"))
     return doc
+
+
+async def require_ready_revision(model_id: UUID, revision_id: int) -> dict:
+    """Return the model's current revision if it is READY; otherwise raise exception.
+
+    A model's status is the status of its current (latest) revision. A job may
+    only reference that revision, and only once it has passed checking.
+    """
+    doc = await models_col().find_one({"_id": str(model_id)}, {"revisions": 1})
+    if doc is None:
+        raise HTTPException(404, "Model not found")
+    revisions = doc.get("revisions") or []
+    if not revisions:
+        raise HTTPException(409, "Model has no revisions")
+
+    current = revisions[-1]
+    if current["revision_id"] != revision_id:
+        raise HTTPException(
+            409,
+            f"Revision {revision_id} is not the model's current revision "
+            f"({current['revision_id']})",
+        )
+    if current.get("check_status") != "READY":
+        raise HTTPException(
+            409,
+            f"Model is {current.get('check_status')}; a simulation can only "
+            "start from a READY model",
+        )
+    return current
 
 
 def require_service_token(authorization: str | None = Header(None)) -> None:
@@ -184,8 +213,8 @@ async def get_jobs():
 @router.post("")
 async def create_job(
         project_name: str= Form(...),
-        model_id:     str= Form(...),
-        revision_id:  str= Form(...),
+        model_id:     UUID= Form(...),
+        revision_id:  int= Form(...),
         loadcase:     str= Form(...),
         job_name:     str= Form(...),
         solver:       str= Form(...),
@@ -197,6 +226,10 @@ async def create_job(
     Save a new simulation job to MongoDB.
     Job manifest is pushed to Gitlab and infrastructure provisioing is triggered by Jenkins.
     """
+    
+    # Checks if the model and revision exist and are READY for simulation
+    await require_ready_revision(model_id, revision_id)
+
     job_id  = uuid.uuid4()
 
     # Create JobRequest object
