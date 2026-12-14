@@ -11,7 +11,7 @@ services:
     volumes:
       - minio-data:/data
   backend:
-    image: sim-app-backend:1.0.2
+    image: sim-app-backend:1.0.3
     ports:
       - 8000:8000
     environment:
@@ -33,7 +33,7 @@ services:
     volumes:
       - ${HOME}/.ssh/id_rsa:/root/.ssh/id_rsa:ro
   frontend:
-    image: sim-app-frontend:1.0.2
+    image: sim-app-frontend:1.0.3
     # no "ports": reached only through the gateway
   gateway:
     image: nginx:1.27-alpine
