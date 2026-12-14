@@ -25,6 +25,10 @@ GIT_BRANCH     = os.getenv("GIT_BRANCH",  default=None)
 GIT_USER_NAME  = os.getenv("GIT_USER_NAME",  default=None)
 GIT_USER_EMAIL = os.getenv("GIT_USER_EMAIL", default=None)
 
+# Only one request per pod may use the local clone at a time.
+# (Pods each have their own clone; between pods, pull --rebase handles it.)
+_git_lock = asyncio.Lock()
+
 
 async def _run(cmd: list[str],  cwd: str = GIT_REPO_PATH) -> tuple[int, str]:
     """
@@ -59,6 +63,12 @@ async def ensure_cloned() -> None:
 
 
 async def push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
+    """Commit and push one manifest. Serialised within this process by _git_lock."""
+    async with _git_lock:
+        return await _push_to_git(relative_path, commit_msg, author)
+
+
+async def _push_to_git(relative_path: str, commit_msg: str, author: str) -> dict:
     """Commit and push one file that already exists in the local repo.
 
     relative_path: path inside the repo, as returned by write_manifest(),
