@@ -11,7 +11,7 @@ from uuid import UUID
 import os
 import logging
 import secrets
-from ..config import S3_BUCKET_NAME
+from ..config import S3_BUCKET_NAME, JOB_DEFAULT_MAX_RUNTIME_MINUTES, JOB_MAX_RUNTIME_LIMIT_MINUTES
 
 router = APIRouter()
 
@@ -56,6 +56,10 @@ class JobRequest(BaseModel):
     solver:         str   = "LS-DYNA MPP R12"
     instance:       str   = "c5n.18xlarge"
     nodes:          int   = 4
+    max_runtime_minutes: int = Field(gt=0, le=JOB_MAX_RUNTIME_LIMIT_MINUTES)
+    # copied by backend from the READY model revision; immutable
+    package_sha256: str
+    package_s3_uri: str
     # set by backend 
     commit_msg:     Optional[str] = None
     commit_at:      datetime | None = None
@@ -144,6 +148,9 @@ async def save_job_to_mongo(job: Job):
         "solver":         job.job_request.solver,
         "instance":       job.job_request.instance,
         "nodes":          job.job_request.nodes,
+        "max_runtime_minutes": job.job_request.max_runtime_minutes,
+        "package_sha256": job.job_request.package_sha256,
+        "package_s3_uri": job.job_request.package_s3_uri,
         "commit_msg":     job.job_request.commit_msg,
         "commit_at":      job.job_request.commit_at,
         "commit_by":      job.job_request.commit_by,
@@ -221,6 +228,9 @@ async def create_job(
         instance:     str= Form(...),        
         nodes:        int= Form(...),
         started_by:   str= Form(...),   
+        max_runtime_minutes: int = Form(
+            JOB_DEFAULT_MAX_RUNTIME_MINUTES, gt=0, le=JOB_MAX_RUNTIME_LIMIT_MINUTES
+        ),
     ):
     """
     Save a new simulation job to MongoDB.
@@ -228,7 +238,7 @@ async def create_job(
     """
     
     # Checks if the model and revision exist and are READY for simulation
-    await require_ready_revision(model_id, revision_id)
+    revision = await require_ready_revision(model_id, revision_id)
 
     job_id  = uuid.uuid4()
 
@@ -242,6 +252,9 @@ async def create_job(
             solver=solver,
             instance=instance,
             nodes=nodes,
+            max_runtime_minutes=max_runtime_minutes,
+            package_sha256=revision["package_sha256"],
+            package_s3_uri=revision["package_s3_uri"],
             commit_msg=None,
             commit_at=None,
             commit_by=started_by,

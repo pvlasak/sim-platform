@@ -11,3 +11,6 @@ import os
 S3_ENDPOINT_URL: str | None = os.getenv("S3_ENDPOINT_URL") or None
 S3_BUCKET_NAME: str = os.getenv("S3_BUCKET_NAME", "sim-app-models")
 AWS_REGION: str = os.getenv("AWS_REGION", "eu-central-1")
+# Simulation jobs. The watchdog treats a job running longer than its max_runtime_minutes as overdue.
+JOB_DEFAULT_MAX_RUNTIME_MINUTES: int = int(os.getenv("JOB_DEFAULT_MAX_RUNTIME_MINUTES", "120"))
+JOB_MAX_RUNTIME_LIMIT_MINUTES: int = int(os.getenv("JOB_MAX_RUNTIME_LIMIT_MINUTES", "1440"))
