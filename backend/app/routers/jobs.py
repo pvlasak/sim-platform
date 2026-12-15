@@ -41,7 +41,6 @@ class JobEvent(BaseModel):
     message: str | None = Field(None, max_length=2000)
     slurm_job_id: str | None = None
     exit_code: int | None = None
-    results_s3_uri: str | None = None
     result_on_s3: bool | None = None
 
 
@@ -266,6 +265,7 @@ async def create_job(
         started_by=started_by,
         status="PROVISIONING",
         started_at=datetime.now(timezone.utc),
+        results_s3_uri=f"s3://{S3_BUCKET_NAME}/results/{job_id}/",
         stopped_at=None,
         cost_est=None,
         cost_actual=None,
@@ -336,8 +336,8 @@ async def post_job_event(job_id: UUID, event: JobEvent):
     if event.status in ("COMPLETED","FAILED"):
         fields["outcome"] = "SUCCESS" if event.status == "COMPLETED" else "FAILURE"
         fields["stopped_at"] = event.occurred_at or now
-        fields["exit_code"] = event.exit_code
-        fields["results_s3_uri"] = event.results_s3_uri or f"s3://{S3_BUCKET_NAME}/results/{job_id}/"
+        if event.exit_code is not None:
+            fields["exit_code"] = event.exit_code
     if event.status == "ARCHIVED" and event.result_on_s3 is not None:
         fields["result_on_s3"] = event.result_on_s3
 

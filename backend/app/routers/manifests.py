@@ -45,6 +45,7 @@ def build_job_manifest(job) -> dict:
         "revision_id": r.revision_id,
         "package_sha256": r.package_sha256,
         "package_s3_uri": r.package_s3_uri,
+        "results_s3_uri": job.results_s3_uri,
         "loadcase": r.loadcase,
         "job_name": r.job_name,
         "solver": r.solver,
