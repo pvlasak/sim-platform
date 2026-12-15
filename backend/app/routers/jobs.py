@@ -11,7 +11,7 @@ from uuid import UUID
 import os
 import logging
 import secrets
-from ..config import S3_BUCKET_NAME, JOB_DEFAULT_MAX_RUNTIME_MINUTES, JOB_MAX_RUNTIME_LIMIT_MINUTES
+from ..config import S3_BUCKET_NAME, JOB_MAX_RUNTIME_LIMIT_MINUTES
 
 router = APIRouter()
 
@@ -227,10 +227,8 @@ async def create_job(
         solver:       str= Form(...),
         instance:     str= Form(...),        
         nodes:        int= Form(...),
-        started_by:   str= Form(...),   
-        max_runtime_minutes: int = Form(
-            JOB_DEFAULT_MAX_RUNTIME_MINUTES, gt=0, le=JOB_MAX_RUNTIME_LIMIT_MINUTES
-        ),
+        max_runtime_minutes: int = Form(..., gt=0, le=JOB_MAX_RUNTIME_LIMIT_MINUTES),
+        started_by:   str= Form(...),       
     ):
     """
     Save a new simulation job to MongoDB.
@@ -314,7 +312,6 @@ async def create_job(
     response = job.model_dump(mode="json")
     response["id"] = response.pop("job_id")
     return response
-
 
 
 @router.get("/{job_id}")
