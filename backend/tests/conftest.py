@@ -8,19 +8,15 @@ from fastapi.testclient import TestClient
 from mongomock_motor import AsyncMongoMockClient
 
 # boto3 client is created at import time of the models router
-if not os.environ.get("AWS_REGION"):
-    os.environ["AWS_REGION"] = "eu-central-1"
+os.environ["AWS_REGION"] = "eu-central-1"
+os.environ["S3_BUCKET_NAME"] = "test-bucket"
+os.environ.setdefault("SERVICE_TOKEN", "test-token")
 
 from app import database
 from app.main import app
 from app.routers import models as models_router
 
 FAKE_COMMIT_ID = "abc1234"
-
-os.environ.setdefault("AWS_REGION", "eu-central-1")
-os.environ.setdefault("S3_BUCKET_NAME", "test-bucket")
-os.environ.setdefault("SERVICE_TOKEN", "test-token")
-
 
 @pytest.fixture
 def mongo_db(monkeypatch):
