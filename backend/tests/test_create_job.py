@@ -3,6 +3,7 @@ import asyncio
 import uuid
 
 from app.routers import jobs as jobs_router
+from app.config import S3_BUCKET_NAME
 
 
 def test_ready_model_creates_job(api_client, mongo_db, monkeypatch):
@@ -24,7 +25,7 @@ def test_ready_model_creates_job(api_client, mongo_db, monkeypatch):
             "revision_id": 1,
             "check_status": "READY",
             "package_sha256": "a" * 64,
-            "package_s3_uri": f"s3://test-bucket/models/{model_id}/revisions/1/model.zip",
+            "package_s3_uri": f"s3://{S3_BUCKET_NAME}/models/{model_id}/revisions/1/model.zip",
         }],
     }))
 
@@ -43,3 +44,4 @@ def test_ready_model_creates_job(api_client, mongo_db, monkeypatch):
     assert job is not None
     assert job["job_request"]["model_id"] == model_id
     assert job["job_request"]["max_runtime_minutes"] == 120
+    assert job["results_s3_uri"] == f"s3://{S3_BUCKET_NAME}/results/{r.json()['id']}/"
