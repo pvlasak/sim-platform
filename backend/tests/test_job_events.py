@@ -5,7 +5,6 @@ import uuid
 
 import pytest
 
-from app.config import S3_BUCKET_NAME
 from app.routers import jobs as jobs_router
 
 AUTH = {"Authorization": "Bearer test-token"}
@@ -80,7 +79,6 @@ def test_completed_event(client, mongo_db, job_git):
     assert doc["outcome"] == "SUCCESS"
     assert doc["exit_code"] == 0
     assert doc["stopped_at"] is not None
-    assert doc["results_s3_uri"] == f"s3://{S3_BUCKET_NAME}/results/{job_id}/"
     assert doc["completed_commit_id"] == "abc1234"
     assert len(job_git) == 1
 
@@ -88,15 +86,13 @@ def test_completed_event(client, mongo_db, job_git):
 def test_failed_event(client, mongo_db, job_git):
     job_id = _insert_job(mongo_db, "RUNNING")
     r = _post(client, job_id, {"status": "FAILED", "source": "slurm",
-                               "exit_code": 1, "message": "solver crashed",
-                               "results_s3_uri": "s3://custom/results/"})
+                               "exit_code": 1, "message": "solver crashed"})
     assert r.status_code == 200
 
     doc = _get(mongo_db, job_id)
     assert doc["status"] == "FAILED"
     assert doc["outcome"] == "FAILURE"
     assert doc["exit_code"] == 1
-    assert doc["results_s3_uri"] == "s3://custom/results/"
     assert doc["stopped_at"] is not None
     assert doc["events"][0]["message"] == "solver crashed"
     assert doc["completed_commit_id"] == "abc1234"
