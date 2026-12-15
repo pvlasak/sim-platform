@@ -32,7 +32,8 @@ def test_ready_model_creates_job(api_client, mongo_db, monkeypatch):
     r = api_client.post("/jobs", data={
         "project_name": "p", "model_id": model_id, "revision_id": "1",
         "loadcase": "lc1", "job_name": "j", "solver": "LS-DYNA MPP R12",
-        "instance": "c5n.18xlarge", "nodes": "1", "started_by": "tester",
+        "instance": "c5n.18xlarge", "nodes": "1", "max_runtime_minutes": "120",
+        "started_by": "tester",
     })
 
     # The job was created and saved to MongoDB
@@ -41,3 +42,4 @@ def test_ready_model_creates_job(api_client, mongo_db, monkeypatch):
     job = asyncio.run(mongo_db["jobs"].find_one({"_id": r.json()["id"]}))
     assert job is not None
     assert job["job_request"]["model_id"] == model_id
+    assert job["job_request"]["max_runtime_minutes"] == 120

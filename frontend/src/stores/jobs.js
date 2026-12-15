@@ -77,6 +77,7 @@ export const useJobStore = defineStore('jobs', () => {
         solver:      payload.solver,
         instance:    payload.instance,
         nodes:       payload.nodes,
+        maxRuntimeMinutes: payload.maxRuntimeMinutes,
         startedBy:  payload.startedBy,
       })
       jobs.value.unshift(newJob)
