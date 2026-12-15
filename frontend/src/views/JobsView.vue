@@ -110,7 +110,17 @@
                 required
               />
             </div>
-
+            <div class="field">
+              <label class="label" for="job-max-runtime">Max Runtime (minutes)</label>
+              <input
+                id="job-max-runtime"
+                v-model.number="jobRequest.max_runtime_minutes"
+                class="input"
+                type="number"
+                min="1"
+                required
+              />
+            </div>
             <button
               class="btn btn-primary"
               type="submit"
@@ -244,6 +254,7 @@ const jobRequest = reactive({
   loadcase: '',
   instance: 'c5n.18xlarge',
   nodes: 4, 
+  max_runtime_minutes: 120,
   started_by: 'P.Vlasak',
 })
 
@@ -275,6 +286,7 @@ async function submitJob() {
       solver: jobRequest.solver,
       instance: jobRequest.instance,
       nodes: jobRequest.nodes,
+      maxRuntimeMinutes: jobRequest.max_runtime_minutes,
       startedBy: jobRequest.started_by,
     })
 
@@ -285,6 +297,7 @@ async function submitJob() {
     loadcase: '',
     instance: 'c5n.18xlarge',
     nodes: 4,
+    max_runtime_minutes: 120,
     started_by: 'P.Vlasak',
     })
   } catch (error) {

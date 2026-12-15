@@ -22,7 +22,7 @@ export async function fetchJobs() {
 
 // POST /api/jobs — start a new simulation job
 // payload: { projectName, modelId, revisionId, loadcase, jobName,
-//            solver, instance, nodes, startedBy }
+//            solver, instance, nodes, maxRuntimeMinutes, startedBy }
 export async function startJob(payload) {
   const form = new FormData()
     form.append('project_name', payload.projectName)
@@ -33,6 +33,7 @@ export async function startJob(payload) {
     form.append('solver', payload.solver)
     form.append('instance', payload.instance)
     form.append('nodes', payload.nodes)
+    form.append('max_runtime_minutes', payload.maxRuntimeMinutes)
     form.append('started_by', payload.startedBy)
 
   const res = await fetch(`${BASE}/jobs`, {
