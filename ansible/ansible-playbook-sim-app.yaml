@@ -109,6 +109,12 @@
         registry_url: "{{ ecr_server }}"
         username: AWS
         password: "{{ ecr_password }}"
+    - name: Deploy service token secret for backend application
+      kubernetes.core.k8s:
+        src: service-token-secret.yaml
+        state: present
+        kubeconfig: "{{ kubeconfig_path }}"
+        namespace: "{{ sim_app_namespace }}"
     - name: Deploy backend application as a Deployment
       kubernetes.core.k8s:
         state: present

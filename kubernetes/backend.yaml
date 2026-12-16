@@ -1,3 +1,13 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: s3-bucket-access
+  labels:
+    app: backend
+  annotations:
+    eks.amazonaws.com/role-arn: {{ s3_bucket_access_role_arn }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,6 +24,7 @@ spec:
           labels:
             app: backend
         spec:
+          serviceAccountName: s3-bucket-access
           containers:
           - name: backend
             image: "{{ ecr_server }}/{{ ecr_backend_repo }}:{{ image_version }}"
@@ -87,6 +98,21 @@ spec:
                 configMapKeyRef:
                   name: backend-configmap
                   key: git-user-email 
+            - name: S3_BUCKET_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-configmap
+                  key: s3-bucket-name 
+            - name: S3_ENDPOINT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-configmap
+                  key: s3-endpoint-url  
+            - name: SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: service-token-secret
+                  key: service-token          
             volumeMounts:
             - name: known-hosts-volume
               mountPath: /root/.ssh/known_hosts

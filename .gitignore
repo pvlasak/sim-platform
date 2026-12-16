@@ -6,6 +6,7 @@ backend/app/__pycache__/
 backend/app/routers/__pycache__
 kubernetes/gitlab-private-key-secret.yaml
 kubernetes/mongo-secret.yaml
+kubernetes/service-token-secret.yaml
 kubernetes/mongodb-helm-values.yaml
 docker-compose/.env
 

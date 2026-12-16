@@ -6,8 +6,8 @@ pipeline {
         AWS_ECR_SERVER = "086241318794.dkr.ecr.eu-central-1.amazonaws.com"
         AWS_ECR_FRONTEND_REPO = "${AWS_ECR_SERVER}/sim-app-frontend"
         AWS_ECR_BACKEND_REPO = "${AWS_ECR_SERVER}/sim-app-backend"
-        VERSION = "1.1.0"
-        ANSIBLE_SERVER = "207.154.245.112"
+        VERSION = "1.1.1"
+        ANSIBLE_SERVER = "164.90.223.103"
     }
     stages {
         stage("init") {
@@ -69,6 +69,14 @@ pipeline {
                         sh "terraform apply --auto-approve"
                     }
                 }
+                script { 
+                    echo "fetching S3 bucket access role ARN from terraform output..."
+                    dir('terraform') {
+                        def s3_bucket_access_role_arn = sh(script: "terraform output -raw S3BucketAccessRoleARN", returnStdout: true).trim()
+                        echo "S3 bucket access role ARN: ${s3_bucket_access_role_arn}"
+                        env.S3_BUCKET_ACCESS_ROLE_ARN = s3_bucket_access_role_arn
+                    }
+                }
                 script {
                     echo "updating kubeconfig for EKS cluster..."
                     def kubeconfig ="${env.HOME}/sim-eks-kubeconfig"
@@ -107,7 +115,11 @@ pipeline {
                         withCredentials([usernamePassword(credentialsId: 'aws-ecr-simapp-credentials', usernameVariable: 'ECR_USER', passwordVariable: 'ECR_PASS')]) {
                             sshCommand remote: remote, command: """
                             ansible-playbook ansible-playbook-sim-app.yaml \
-                            -e "ecr_password=${ECR_PASS} kubeconfig_path=/root/kubeconfig sim_app_namespace=sim-app ecr_server=${AWS_ECR_SERVER}"
+                            -e "ecr_password=${ECR_PASS} 
+                                kubeconfig_path=/root/kubeconfig 
+                                sim_app_namespace=sim-app 
+                                ecr_server=${AWS_ECR_SERVER}
+                                s3_bucket_access_role_arn=${S3_BUCKET_ACCESS_ROLE_ARN}"
                             """                           
                         }
                     }

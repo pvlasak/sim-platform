@@ -204,3 +204,44 @@ resource "aws_iam_role_policy_attachment" "policy-attachment" {
 output "AutoScalerRoleARN" {
   value = aws_iam_role.autoscaler-role.arn
 }
+
+module "s3_bucket_irsa" {
+  source = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts"
+
+  name = "s3-bucket-irsa"
+  use_name_prefix = false
+
+  oidc_providers = {
+    this = {
+      provider_arn               = module.eks.oidc_provider_arn
+      namespace_service_accounts = ["sim-app:s3-bucket-access"]
+    }
+  }
+
+  policies = {
+    s3 = aws_iam_policy.s3-bucket-policy.arn
+  }
+}
+
+resource "aws_iam_policy" "s3-bucket-policy" {
+  name = "s3-bucket-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", 
+        Action = ["s3:ListBucket"],
+        Resource = "arn:aws:s3:::sim-app-models" },
+      { Effect = "Allow",
+        Action = ["s3:GetObject", 
+                  "s3:PutObject",
+                  "s3:AbortMultipartUpload", 
+                  "s3:ListMultipartUploadParts"
+                  ],
+        Resource = "arn:aws:s3:::sim-app-models/*" }
+    ]
+  })
+}
+
+output "S3BucketAccessRoleARN" {
+  value = module.s3_bucket_irsa.arn
+}
