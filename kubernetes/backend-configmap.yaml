@@ -10,3 +10,5 @@ data:
   git-branch: "main"
   git-user-name: "simflow"
   git-user-email: "simflow@example.com"
+  s3-bucket-name: "sim-app-models"                           # once the code reads it from env
+  s3-endpoint-url: "https://s3.eu-central-1.amazonaws.com"
