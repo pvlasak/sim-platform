@@ -115,11 +115,11 @@ pipeline {
                         withCredentials([usernamePassword(credentialsId: 'aws-ecr-simapp-credentials', usernameVariable: 'ECR_USER', passwordVariable: 'ECR_PASS')]) {
                             sshCommand remote: remote, command: """
                             ansible-playbook ansible-playbook-sim-app.yaml \
-                            -e "ecr_password=${ECR_PASS} 
-                                kubeconfig_path=/root/kubeconfig 
-                                sim_app_namespace=sim-app 
-                                ecr_server=${AWS_ECR_SERVER}
-                                s3_bucket_access_role_arn=${S3_BUCKET_ACCESS_ROLE_ARN}"
+                            -e ecr_password=${ECR_PASS} \
+                            -e kubeconfig_path=/root/kubeconfig \
+                            -e sim_app_namespace=sim-app \
+                            -e ecr_server=${AWS_ECR_SERVER} \
+                            -e s3_bucket_access_role_arn=${S3_BUCKET_ACCESS_ROLE_ARN}
                             """                           
                         }
                     }
