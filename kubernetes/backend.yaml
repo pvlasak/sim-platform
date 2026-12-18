@@ -113,6 +113,16 @@ spec:
                 configMapKeyRef:
                   name: backend-configmap
                   key: hpc_max_nodes
+            - name: HPC_SUBMIT_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-configmap
+                  key: hpc_submit_enabled
+            - name: HPC_CLUSTER_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-configmap
+                  key: hpc_cluster_name
             - name: SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:

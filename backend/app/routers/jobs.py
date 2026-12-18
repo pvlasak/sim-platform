@@ -1,5 +1,5 @@
 # backend/app/routers/jobs.py
-from fastapi import APIRouter, Form, HTTPException, Depends, Header
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Depends, Header
 from pydantic import BaseModel, Field
 from typing import Optional, Literal
 from datetime import datetime, timezone
@@ -11,7 +11,9 @@ from uuid import UUID
 import os
 import logging
 import secrets
-from ..config import S3_BUCKET_NAME, JOB_MAX_RUNTIME_LIMIT_MINUTES, HPC_MAX_NODES
+from ..config import (S3_BUCKET_NAME, JOB_MAX_RUNTIME_LIMIT_MINUTES,
+                      HPC_MAX_NODES, HPC_SUBMIT_ENABLED)
+from ..hpc import submit_job
 
 router = APIRouter()
 
@@ -22,7 +24,7 @@ JobStatus = Literal["PROVISIONING", "QUEUED", "RUNNING",
 
 ReportableStatus = Literal["QUEUED", "RUNNING", "COMPLETED", 
                            "FAILED", "FINALIZING", "ARCHIVED"]
-EventSource = Literal["jenkins-sim", "slurm", "jenkins-finalize", "watchdog"]
+EventSource = Literal["jenkins-sim", "slurm", "jenkins-finalize", "watchdog", "backend"]
 
 ALLOWED_PREVIOUS: dict[str, list[str]] = {
     "QUEUED":     ["PROVISIONING"],
@@ -54,7 +56,7 @@ class JobRequest(BaseModel):
     job_name:       str
     solver:         str   = "LS-DYNA MPP R12"
     instance:       str   = "c5n.18xlarge"
-    nodes:          int   = 4
+    nodes:          int
     max_runtime_minutes: int = Field(gt=0, le=JOB_MAX_RUNTIME_LIMIT_MINUTES)
     # copied by backend from the READY model revision; immutable
     package_sha256: str
@@ -169,6 +171,26 @@ async def save_job_to_mongo(job: Job):
     await col.insert_one(doc)
 
 
+async def submit_to_cluster(job: Job) -> None:
+    """Runs after Start Sim has returned: hand the job to the cluster and record QUEUED or FAILED."""
+    r = job.job_request
+    try:
+        out = await submit_job(job.job_id, r.package_s3_uri, r.package_sha256,
+                               r.nodes, r.max_runtime_minutes)
+        event = JobEvent(status="QUEUED", source="backend",
+                         slurm_job_id=out if out.isdigit() else None,
+                         message=f"submit.sh: {out}")
+    except Exception as e:                       # SubmitError or anything unexpected
+        logging.exception("HPC submit failed for %s", job.job_id)
+        event = JobEvent(status="FAILED", source="backend", message=str(e)[:2000])
+
+    # Same validated transition as events from Slurm/Jenkins
+    try:
+        await post_job_event(job.job_id, event)
+    except HTTPException as e:
+        logging.error("Could not record %s for job %s: %s", event.status, job.job_id, e.detail)
+
+
 async def ensure_completed_manifest(job_id: UUID) -> None:
     """Commit jobs/<job_id>/completed.yaml once. The commit triggers Jenkinsfile.finalize.
     Idempotent: if the commit already exists, do nothing. If the push fails, return 502 so the sender retries."""
@@ -218,6 +240,7 @@ async def get_jobs():
 
 @router.post("")
 async def create_job(
+        background_tasks: BackgroundTasks,
         project_name: str= Form(...),
         model_id:     UUID= Form(...),
         revision_id:  int= Form(...),
@@ -225,7 +248,7 @@ async def create_job(
         job_name:     str= Form(...),
         solver:       str= Form(...),
         instance:     str= Form(...),        
-        nodes:        int= Form(...),
+        nodes:        int= Form(..., gt=0, le=HPC_MAX_NODES),
         max_runtime_minutes: int = Form(..., gt=0, le=JOB_MAX_RUNTIME_LIMIT_MINUTES),
         started_by:   str= Form(...),       
     ):
@@ -307,6 +330,9 @@ async def create_job(
         {"$set": {"job_request.git_pushed": True,
                   "job_request.git_commit_id": git_result["commit_id"]}},
     )
+
+    if HPC_SUBMIT_ENABLED:
+        background_tasks.add_task(submit_to_cluster, job)  
     
     # 5. Create response for frontend.
     response = job.model_dump(mode="json")
