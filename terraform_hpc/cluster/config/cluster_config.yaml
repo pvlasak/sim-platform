@@ -15,6 +15,9 @@ HeadNode:
     - Policy: ${s3_policy_arn}
 Scheduling:
   Scheduler: slurm
+  SlurmSettings:
+    QueueUpdateStrategy: TERMINATE
+    ScaledownIdletime: 10  
   SlurmQueues:
     - Name: queue1
       CapacityType: ONDEMAND
@@ -28,10 +31,16 @@ Scheduling:
       ComputeResources:
       - Name: compute
         InstanceType: t3.small
-        MinCount: 1
-        MaxCount: 1
-  SlurmSettings:
-    QueueUpdateStrategy: TERMINATE
+        MinCount: 0
+        MaxCount: 3
 Monitoring:  
   Alarms:
     Enabled: false
+SharedStorage:
+  - MountDir: /shared       
+    StorageType: Ebs
+    EbsSettings:
+      VolumeType: gp3
+      Size: 50                  
+      Encrypted: true
+      DeletionPolicy: Delete        

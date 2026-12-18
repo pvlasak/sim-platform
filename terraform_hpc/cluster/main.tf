@@ -4,6 +4,8 @@ output "azs" {
     value = data.aws_availability_zones.azs.names
 }
 
+data "aws_caller_identity" "current" {}
+
 
 resource "aws_iam_policy" "cluster_s3" {
   name_prefix = "parallelcluster-sim-s3-"
@@ -37,9 +39,15 @@ resource "aws_iam_policy" "cluster_s3" {
           }
         }
       }
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = "arn:aws:ssm:${var.cluster_region}:${data.aws_caller_identity.current.account_id}:parameter/simflow/service-token"
+      }
     ]
   })
 }
+
 
 module "hpc-vpc" {
   source = "terraform-aws-modules/vpc/aws"

@@ -108,6 +108,11 @@ spec:
                 configMapKeyRef:
                   name: backend-configmap
                   key: s3-endpoint-url  
+            - name: HPC_MAX_NODES
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-configmap
+                  key: hpc_max_nodes
             - name: SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:

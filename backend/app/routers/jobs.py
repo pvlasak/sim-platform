@@ -11,7 +11,7 @@ from uuid import UUID
 import os
 import logging
 import secrets
-from ..config import S3_BUCKET_NAME, JOB_MAX_RUNTIME_LIMIT_MINUTES
+from ..config import S3_BUCKET_NAME, JOB_MAX_RUNTIME_LIMIT_MINUTES, HPC_MAX_NODES
 
 router = APIRouter()
 
