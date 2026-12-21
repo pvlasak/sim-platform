@@ -35,6 +35,8 @@ terraform_hpc/cluster/*.tfstate.*
 # HPC Cluster deployment - tf variable files, may include sensitive data
 terraform_hpc/cluster/*.tfvars
 
+hpc/platform.env
+
 venv/
 kubeconfig-eks-cluster/*
 CLAUDE.md

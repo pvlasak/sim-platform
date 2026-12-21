@@ -15,5 +15,5 @@ AWS_REGION: str = os.getenv("AWS_REGION", "eu-central-1")
 JOB_MAX_RUNTIME_LIMIT_MINUTES: int = int(os.getenv("JOB_MAX_RUNTIME_LIMIT_MINUTES", "1440"))
 HPC_MAX_NODES: int = int(os.getenv("HPC_MAX_NODES", "1"))
 HPC_CLUSTER_NAME: str = os.getenv("HPC_CLUSTER_NAME", "Cluster01")
-HPC_SUBMIT_SCRIPT: str = os.getenv("HPC_SUBMIT_SCRIPT", "/shared/simflow/submit.sh")
+HPC_SUBMIT_SCRIPT: str = os.getenv("HPC_SUBMIT_SCRIPT", "/shared/scripts/submit.sh")
 HPC_SUBMIT_ENABLED: bool = os.getenv("HPC_SUBMIT_ENABLED", "true").lower() == "true"
