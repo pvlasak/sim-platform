@@ -38,8 +38,43 @@ resource "aws_iam_policy" "cluster_s3" {
             ]
           }
         }
-      }
+      },
       {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = "arn:aws:ssm:${var.cluster_region}:${data.aws_caller_identity.current.account_id}:parameter/simflow/service-token"
+      }
+    ]
+  })
+}
+
+
+# Head node only: what head_node_setup.sh needs (job scripts + service token)
+resource "aws_iam_policy" "head_node_setup" {
+  name_prefix = "parallelcluster-sim-headnode-"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # head_node_setup.sh itself (downloaded by ParallelCluster) and the job scripts
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "arn:aws:s3:::${var.s3_bucket_name}/cluster-scripts/*"
+      },
+      {
+        # aws s3 cp --recursive lists the prefix first
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = "arn:aws:s3:::${var.s3_bucket_name}"
+        Condition = {
+          StringLike = {
+            "s3:prefix" = ["cluster-scripts/*"]
+          }
+        }
+      },
+      {
+        # service token (SecureString, default aws/ssm key: no kms:Decrypt needed)
         Effect   = "Allow"
         Action   = ["ssm:GetParameter"]
         Resource = "arn:aws:ssm:${var.cluster_region}:${data.aws_caller_identity.current.account_id}:parameter/simflow/service-token"
@@ -79,6 +114,7 @@ module "pcluster" {
   config_path = "${path.module}/config/clusters.yaml"
   template_vars = merge(local.config_vars, {
         s3_policy_arn = aws_iam_policy.cluster_s3.arn
+        head_node_policy_arn = aws_iam_policy.head_node_setup.arn
         cluster_config_path = "${path.module}/config/cluster_config.yaml"
         })
 }

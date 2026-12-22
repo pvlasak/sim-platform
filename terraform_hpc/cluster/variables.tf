@@ -42,3 +42,8 @@ variable my_ip_address {
     type = string
     description = "The IP address of the user to allow SSH access to the cluster"
 }
+
+variable "platform_api_url" {
+  type        = string
+  description = "Backend API as reached from the cluster, e.g. http://<elb-hostname>/api"
+}

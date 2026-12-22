@@ -13,6 +13,15 @@ HeadNode:
     AdditionalIamPolicies:
     - Policy: arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
     - Policy: ${s3_policy_arn}
+    - Policy: ${head_node_policy_arn}
+  CustomActions:
+    OnNodeConfigured:
+      Script: ${scripts_s3_uri}head_node_setup.sh
+      Args:
+        - ${scripts_s3_uri}
+        - ${platform_api_url}
+        - ${token_parameter}
+        - ${region}
 Scheduling:
   Scheduler: slurm
   SlurmSettings:
