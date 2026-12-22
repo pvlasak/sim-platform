@@ -12,6 +12,8 @@ docker-compose/.env
 
 # Kubernetes - local .terraform dir
 terraform/.terraform/*
+*.tfstate
+*.tfstate.*
 
 # Kubernetes - tf state files
 terraform/*.tfstate
