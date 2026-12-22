@@ -70,11 +70,11 @@ pipeline {
                     }
                 }
                 script { 
-                    echo "fetching S3 bucket access role ARN from terraform output..."
+                    echo "fetching backend access role ARN from terraform output..."
                     dir('terraform') {
-                        def s3_bucket_access_role_arn = sh(script: "terraform output -raw S3BucketAccessRoleARN", returnStdout: true).trim()
-                        echo "S3 bucket access role ARN: ${s3_bucket_access_role_arn}"
-                        env.S3_BUCKET_ACCESS_ROLE_ARN = s3_bucket_access_role_arn
+                        def backend_role_arn = sh(script: "terraform output -raw BackendRoleARN", returnStdout: true).trim()
+                        echo "Backend access role ARN: ${backend_role_arn}"
+                        env.BACKEND_ROLE_ARN = backend_role_arn
                     }
                 }
                 script {
@@ -119,7 +119,7 @@ pipeline {
                             -e kubeconfig_path=/root/kubeconfig \
                             -e sim_app_namespace=sim-app \
                             -e ecr_server=${AWS_ECR_SERVER} \
-                            -e s3_bucket_access_role_arn=${S3_BUCKET_ACCESS_ROLE_ARN}
+                            -e sim_app_backend_role_arn=${BACKEND_ROLE_ARN}
                             """                           
                         }
                     }

@@ -205,21 +205,22 @@ output "AutoScalerRoleARN" {
   value = aws_iam_role.autoscaler-role.arn
 }
 
-module "s3_bucket_irsa" {
+module "sim-app-backend-role" {
   source = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts"
 
-  name = "s3-bucket-irsa"
+  name = "sim-app-backend-role"
   use_name_prefix = false
 
   oidc_providers = {
     this = {
       provider_arn               = module.eks.oidc_provider_arn
-      namespace_service_accounts = ["sim-app:s3-bucket-access"]
+      namespace_service_accounts = ["sim-app:sim-app-backend-access"]
     }
   }
 
   policies = {
     s3 = aws_iam_policy.s3-bucket-policy.arn
+    hpc_submit = aws_iam_policy.backend-hpc-submit.arn
   }
 }
 
@@ -242,6 +243,29 @@ resource "aws_iam_policy" "s3-bucket-policy" {
   })
 }
 
-output "S3BucketAccessRoleARN" {
-  value = module.s3_bucket_irsa.arn
+# Backend submits jobs to the HPC head node through SSM (backend/app/hpc.py)
+resource "aws_iam_policy" "backend-hpc-submit" {
+  name = "backend-hpc-submit"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow",                       # _find_head_node; Describe* can't be limited by resource
+        Action = ["ec2:DescribeInstances"],
+        Resource = "*" },
+      { Effect = "Allow",                       # only on HPC head nodes, only the shell-script document
+        Action = ["ssm:SendCommand"],
+        Resource = "arn:aws:ec2:eu-central-1:086241318794:instance/*",
+        Condition = { StringEquals = { "aws:ResourceTag/parallelcluster:node-type" = "HeadNode" } } },
+      { Effect = "Allow",
+        Action = ["ssm:SendCommand"],
+        Resource = "arn:aws:ssm:eu-central-1::document/AWS-RunShellScript" },
+      { Effect = "Allow",                       # waiter + result
+        Action = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"],
+        Resource = "*" }
+    ]
+  })
+}
+
+output "BackendRoleARN" {
+  value = module.sim-app-backend-role.arn
 }

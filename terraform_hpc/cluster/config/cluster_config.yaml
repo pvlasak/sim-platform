@@ -46,7 +46,8 @@ Monitoring:
   Alarms:
     Enabled: false
 SharedStorage:
-  - MountDir: /shared       
+  - Name: shared
+    MountDir: /shared       
     StorageType: Ebs
     EbsSettings:
       VolumeType: gp3

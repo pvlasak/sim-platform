@@ -80,6 +80,12 @@
         state: present
         kubeconfig: "{{ kubeconfig_path }}"
         namespace: "{{ sim_app_namespace }}"
+    - name: Deploy Mongo-Express Client
+      kubernetes.core.k8s:
+        src: mongo-express.yaml
+        state: present
+        kubeconfig: "{{ kubeconfig_path }}"
+        namespace: "{{ sim_app_namespace }}"
 - name: Deploy Backend Application
   hosts: localhost
   environment:

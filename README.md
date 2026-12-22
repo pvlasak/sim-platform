@@ -353,3 +353,94 @@ eks_managed_node_groups = {
    ```bash
    cat hello-test-<id>.out
    ```
+
+## Connection between application and HPC cluster
+
+The HPC cluster is persistent. It is created once and only scales its compute nodes: Slurm starts a node when a job is queued, and ParallelCluster terminates it after 10 idle minutes.
+
+The application and the cluster communicate in two directions:
+- **Backend → cluster:** the backend runs `submit.sh` on the head node through AWS SSM. The script puts the job into the Slurm queue.
+- **Cluster → backend:** the job reports its status to `POST /api/jobs/<job_id>/events`, authenticated with the service token.
+
+```
+Start Sim ──► backend ──SSM──► head node: submit.sh ──sbatch──► Slurm queue
+                 ▲                                                  │
+                 │                                         compute node
+                 │                                                  ▼
+                 └──── RUNNING / COMPLETED / FAILED ◄──── run_job.sh ──► S3 results/<job_id>/
+```
+
+The EC2 console shows both systems running side by side: the worker nodes of the EKS node group that run the application, and the two instances of the HPC cluster, the head node (always running) and a compute node (running only while there is work).
+
+<!-- TODO: screenshot of the EC2 instances (EKS node group + HPC head node and compute node) -->
+![EC2 instances of the EKS node group and the HPC cluster](docs/images/ec2-instances.png)
+
+### Prerequisites
+
+1. **S3 bucket.** It must exist before the cluster is created; no Terraform in this repository creates it. Set its name in `terraform_hpc/cluster/terraform.tfvars` (`s3_bucket_name`) and in `kubernetes/backend-configmap.yaml`.
+2. **Service token in SSM Parameter Store.** Store it as `SecureString` under `/simflow/service-token`. It must be the same token as in `kubernetes/service-token-secret.yaml`, but as **plain text, not base64 encoded**. Kubernetes decodes the secret for the backend; the cluster uses the SSM value as it is.
+3. **Scripts in S3.** Upload the scripts from `hpc/` to `s3://<bucket>/cluster-scripts/`. The head node downloads them while it starts:
+   ```bash
+   aws s3 cp hpc/ s3://<bucket>/cluster-scripts/ --recursive --exclude "*" --include "*.sh" --include "*.py"
+   ```
+4. **Application URL.** Set `platform_api_url` in `terraform_hpc/cluster/terraform.tfvars` to the application URL followed by `/api`, for example `http://<elb-hostname>/api`. `<elb-hostname>` is the load balancer of the ingress-nginx controller.
+5. **Backend permissions and configuration.** The backend role `sim-app-backend-role` (`terraform/main.tf`) has the policy `backend-hpc-submit` to find the head node and run commands on it. `kubernetes/backend-configmap.yaml` sets `hpc_cluster_name` (`Cluster01`), `hpc_submit_enabled` and `hpc_max_nodes`, which must not exceed `MaxCount` in `cluster_config.yaml`.
+
+### Head node setup
+
+The head node prepares itself automatically. When it is created, ParallelCluster runs `head_node_setup.sh` (set as `OnNodeConfigured` in `cluster_config.yaml`):
+
+| Step | Result on the head node |
+|---|---|
+| 1. Create folders | `/shared/scripts` (scripts) and `/shared/jobs` (job data) |
+| 2. Copy scripts from `s3://<bucket>/cluster-scripts/` | all scripts from `hpc/` in `/shared/scripts` |
+| 3. Read the token from SSM | `/shared/scripts/platform.env` with the application URL and the token, readable only by `ec2-user` |
+
+**Updating a running cluster:** this happens only once, when the head node is created. If you later change the scripts, the URL or the token, the head node does not notice. Run the setup again by hand:
+```bash
+sudo /shared/scripts/head_node_setup.sh \
+  s3://<bucket>/cluster-scripts/ \
+  http://<elb-hostname>/api \
+  /simflow/service-token \
+  eu-central-1
+```
+
+### Scripts in `hpc/`
+
+| Script | Runs on | Purpose |
+|---|---|---|
+| `head_node_setup.sh` | head node | prepares the folders, copies the scripts, writes `platform.env` |
+| `submit.sh` | head node | started by the backend; creates `/shared/jobs/<job_id>/` and submits `run_job.sh` with `sbatch` (once per job) |
+| `run_job.sh` | compute node | Slurm job: downloads the model package, checks its SHA-256, unpacks it and runs the solver |
+| `mock_solver.sh` | compute node | stands in for LS-DYNA: expects one `.key` file, writes `d3hsp`, `glstat` and `d3plot` files |
+| `finish.sh` | compute node | runs when the job ends for any reason: uploads outputs and the Slurm log to `s3://<bucket>/results/<job_id>/` and reports the final status |
+| `report.sh`, `make_event.py` | compute node | send one status event to the backend, with retries |
+
+### Job lifecycle
+
+| Status | Set by | Meaning |
+|---|---|---|
+| `PROVISIONING` | backend | job created from a `READY` model |
+| `QUEUED` | backend | `submit.sh` accepted the job; it waits for a compute node |
+| `RUNNING` | `run_job.sh` | the job started on a compute node |
+| `COMPLETED` / `FAILED` | `finish.sh` | the job ended; results and logs are in S3. The backend sets `FAILED` if submitting fails. |
+
+The first job after an idle period stays `QUEUED` for a few minutes while a compute node starts.
+
+### Data in S3
+
+The application and the cluster share one S3 bucket:
+
+| Prefix | Content | Written by |
+|---|---|---|
+| `models/<model_id>/revisions/<revision_id>/` | uploaded model packages (`model.zip`) | browser, through a presigned URL |
+| `cluster-scripts/` | the scripts from `hpc/` | uploaded at deployment |
+| `results/<job_id>/` | simulation outputs, with the Slurm log in `logs/` | `finish.sh` on the compute node |
+
+<!-- TODO: screenshot of the S3 bucket with the prefixes models/, cluster-scripts/ and results/ -->
+![S3 bucket with model packages, cluster scripts and results](docs/images/s3-bucket.png)
+
+Every simulation job writes its results under its own `job_id`. The mock solver produces the typical LS-DYNA outputs: `d3hsp` (run log), `glstat` (global energy data) and the `d3plot` result files.
+
+<!-- TODO: screenshot of results/<job_id>/ with d3hsp, glstat, d3plot files and logs/ -->
+![Results of one simulation job in S3](docs/images/s3-results.png)
