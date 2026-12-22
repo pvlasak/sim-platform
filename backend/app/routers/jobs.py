@@ -254,7 +254,7 @@ async def create_job(
     ):
     """
     Save a new simulation job to MongoDB.
-    Job manifest is pushed to Gitlab and infrastructure provisioing is triggered by Jenkins.
+    Job manifest is pushed to Gitlab and job is submitted on HPC cluster submit.sh script.
     """
     
     # Checks if the model and revision exist and are READY for simulation
