@@ -372,7 +372,7 @@ Start Sim ──► backend ──SSM──► head node: submit.sh ──sbatch
 
 The EC2 console shows both systems running side by side: the worker nodes of the EKS node group that run the application, and the two instances of the HPC cluster, the head node (always running) and a compute node (running only while there is work).
 
-<img width="1485" height="414" alt="Screenshot from 2026-12-22 14-24-11" src="https://github.com/user-attachments/assets/6e7d55b4-622d-4770-b8ae-b788e7a0df47" />
+<img width="1400" height="400" alt="Screenshot from 2026-12-22 14-24-11" src="https://github.com/user-attachments/assets/6e7d55b4-622d-4770-b8ae-b788e7a0df47" />
 
 ### Prerequisites
 
@@ -436,12 +436,10 @@ The application and the cluster share one S3 bucket:
 | `cluster-scripts/` | the scripts from `hpc/` | uploaded at deployment |
 | `results/<job_id>/` | simulation outputs, with the Slurm log in `logs/` | `finish.sh` on the compute node |
 
-<img width="1428" height="670" alt="Screenshot from 2026-12-22 13-42-11" src="https://github.com/user-attachments/assets/0595a27f-9037-4f64-97be-285f4bfe4bef" />
+<img width="1000" height="500" alt="Screenshot from 2026-12-22 13-42-11" src="https://github.com/user-attachments/assets/0595a27f-9037-4f64-97be-285f4bfe4bef" />
 
 
 Every simulation job writes its results under its own `job_id`. The mock solver produces the typical LS-DYNA outputs: `d3hsp` (run log), `glstat` (global energy data) and the `d3plot` result files.
-<img width="1428" height="670" alt="Screenshot from 2026-12-22 13-41-58" src="https://github.com/user-attachments/assets/3a0cb5b2-f9d3-4678-8647-fe2eb951f725" />
 
+<img width="1000" height="500" alt="Screenshot from 2026-12-22 13-41-58" src="https://github.com/user-attachments/assets/3a0cb5b2-f9d3-4678-8647-fe2eb951f725" />
 
-<!-- TODO: screenshot of results/<job_id>/ with d3hsp, glstat, d3plot files and logs/ -->
-![Results of one simulation job in S3](docs/images/s3-results.png)
