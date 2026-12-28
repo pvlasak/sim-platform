@@ -356,21 +356,14 @@ eks_managed_node_groups = {
 
 ## Connection between application and HPC cluster
 
-<img width="1560" height="870" alt="simflow-architecture" src="https://github.com/user-attachments/assets/bf7b6722-f016-488a-a61d-f0708de90138" />
-
 The HPC cluster is persistent. It is created once and only scales its compute nodes: Slurm starts a node when a job is queued, and ParallelCluster terminates it after 10 idle minutes.
 
 The application and the cluster communicate in two directions:
 - **Backend → cluster:** the backend runs `submit.sh` on the head node through AWS SSM. The script puts the job into the Slurm queue.
 - **Cluster → backend:** the job reports its status to `POST /api/jobs/<job_id>/events`, authenticated with the service token.
 
-```
-Start Sim ──► backend ──SSM──► head node: submit.sh ──sbatch──► Slurm queue
-                 ▲                                                  │
-                 │                                         compute node
-                 │                                                  ▼
-                 └──── RUNNING / COMPLETED / FAILED ◄──── run_job.sh ──► S3 results/<job_id>/
-```
+
+<img width="1560" height="870" alt="simflow-architecture" src="https://github.com/user-attachments/assets/bf7b6722-f016-488a-a61d-f0708de90138" />
 
 The EC2 console shows both systems running side by side: the worker nodes of the EKS node group that run the application, and the two instances of the HPC cluster, the head node (always running) and a compute node (running only while there is work).
 
