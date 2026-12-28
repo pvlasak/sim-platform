@@ -356,6 +356,8 @@ eks_managed_node_groups = {
 
 ## Connection between application and HPC cluster
 
+<img width="1560" height="870" alt="simflow-architecture" src="https://github.com/user-attachments/assets/bf7b6722-f016-488a-a61d-f0708de90138" />
+
 The HPC cluster is persistent. It is created once and only scales its compute nodes: Slurm starts a node when a job is queued, and ParallelCluster terminates it after 10 idle minutes.
 
 The application and the cluster communicate in two directions:
