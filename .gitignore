@@ -12,6 +12,8 @@ docker-compose/.env
 
 # Kubernetes - local .terraform dir
 terraform/.terraform/*
+*.tfstate
+*.tfstate.*
 
 # Kubernetes - tf state files
 terraform/*.tfstate
@@ -34,6 +36,8 @@ terraform_hpc/cluster/*.tfstate
 terraform_hpc/cluster/*.tfstate.*
 # HPC Cluster deployment - tf variable files, may include sensitive data
 terraform_hpc/cluster/*.tfvars
+
+hpc/platform.env
 
 venv/
 kubeconfig-eks-cluster/*

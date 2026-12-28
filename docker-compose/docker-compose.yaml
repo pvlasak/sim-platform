@@ -32,6 +32,7 @@ services:
       - SERVICE_TOKEN=${SERVICE_TOKEN}
       - JOB_MAX_RUNTIME_LIMIT_MINUTES=1440
       - HPC_MAX_NODES=3
+      - HPC_SUBMIT_ENABLED=false
     volumes:
       - ${HOME}/.ssh/id_rsa:/root/.ssh/id_rsa:ro
   frontend:
